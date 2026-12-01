@@ -107,6 +107,28 @@
       ]
     },
     {
+      "id": "spell.conjunction.de_da",
+      "name": "Bağlaç Olan da / de",
+      "explanationTR": "Bağlaç olan da / de her zaman ayrı yazılır; çekimli fiillere ve bağlaç kalıplarına bitişik yazılmaz.",
+      "tdkReferenceURL": "https://tdk.gov.tr/icerik/yazim-kurallari/baglac-olan-da-denin-yazilisi/",
+      "examples": [
+        { "before": "olsada", "after": "olsa da" },
+        { "before": "yada", "after": "ya da" },
+        { "before": "hemde", "after": "hem de" }
+      ]
+    },
+    {
+      "id": "spell.conjunction.ki",
+      "name": "Bağlaç Olan ki",
+      "explanationTR": "Bağlaç olan ki ayrı yazılır; çekimli fiillere bitişik yazılmaz. Kalıplaşmış istisnalar (oysaki, mademki, meğerki, halbuki) bitişik yazılır.",
+      "tdkReferenceURL": "https://tdk.gov.tr/icerik/yazim-kurallari/baglac-olan-kinin-yazilisi/",
+      "examples": [
+        { "before": "iyiki", "after": "iyi ki" },
+        { "before": "demekki", "after": "demek ki" },
+        { "before": "gördümki", "after": "gördüm ki" }
+      ]
+    },
+    {
       "id": "char.bucket1",
       "name": "Kesin Türkçe Karakter Tamamlama",
       "explanationTR": "Sözlükte tek geçerli Türkçe karşılığı bulunan ASCII sözcüğü yüksek güvenle düzeltir.",
@@ -191,6 +213,23 @@
     { "wrong": "üstüste", "correct": "üst üste", "ruleID": "spell.closed_tdk.lexicon", "asciiVariantOnly": false },
     { "wrong": "ustuste", "correct": "üst üste", "ruleID": "spell.joint.closed_tdk", "asciiVariantOnly": true },
     { "wrong": "sıradışı", "correct": "sıra dışı", "ruleID": "spell.closed_tdk.lexicon", "asciiVariantOnly": false },
-    { "wrong": "siradisi", "correct": "sıra dışı", "ruleID": "spell.joint.closed_tdk", "asciiVariantOnly": true }
+    { "wrong": "siradisi", "correct": "sıra dışı", "ruleID": "spell.joint.closed_tdk", "asciiVariantOnly": true },
+    { "wrong": "yada", "correct": "ya da", "ruleID": "spell.conjunction.de_da", "asciiVariantOnly": false },
+    { "wrong": "hemde", "correct": "hem de", "ruleID": "spell.conjunction.de_da", "asciiVariantOnly": false },
+    { "wrong": "yinede", "correct": "yine de", "ruleID": "spell.conjunction.de_da", "asciiVariantOnly": false },
+    { "wrong": "genede", "correct": "gene de", "ruleID": "spell.conjunction.de_da", "asciiVariantOnly": false },
+    { "wrong": "dahada", "correct": "daha da", "ruleID": "spell.conjunction.de_da", "asciiVariantOnly": false },
+    { "wrong": "iyiki", "correct": "iyi ki", "ruleID": "spell.conjunction.ki", "asciiVariantOnly": false },
+    { "wrong": "demekki", "correct": "demek ki", "ruleID": "spell.conjunction.ki", "asciiVariantOnly": false },
+    { "wrong": "tabiiki", "correct": "tabii ki", "ruleID": "spell.conjunction.ki", "asciiVariantOnly": false },
+    { "wrong": "elbetteki", "correct": "elbette ki", "ruleID": "spell.conjunction.ki", "asciiVariantOnly": false },
+    { "wrong": "belliki", "correct": "belli ki", "ruleID": "spell.conjunction.ki", "asciiVariantOnly": false },
+    { "wrong": "neyseki", "correct": "neyse ki", "ruleID": "spell.conjunction.ki", "asciiVariantOnly": false },
+    { "wrong": "öyleki", "correct": "öyle ki", "ruleID": "spell.conjunction.ki", "asciiVariantOnly": false },
+    { "wrong": "oyleki", "correct": "öyle ki", "ruleID": "spell.conjunction.ki", "asciiVariantOnly": true },
+    { "wrong": "kaldıki", "correct": "kaldı ki", "ruleID": "spell.conjunction.ki", "asciiVariantOnly": false },
+    { "wrong": "kaldiki", "correct": "kaldı ki", "ruleID": "spell.conjunction.ki", "asciiVariantOnly": true },
+    { "wrong": "yeterki", "correct": "yeter ki", "ruleID": "spell.conjunction.ki", "asciiVariantOnly": false },
+    { "wrong": "halbüki", "correct": "halbuki", "ruleID": "spell.conjunction.ki", "asciiVariantOnly": false }
   ]
 }

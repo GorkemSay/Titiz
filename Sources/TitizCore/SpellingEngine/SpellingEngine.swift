@@ -55,11 +55,14 @@ public struct SpellingEngine: Sendable {
         "kaç", "kac", "kaçıncı", "kacinci", "kaça", "kaca"
     ]
 
-    private static let twoWordTDKMerges: [String: String] = [
-        "bir kaç": "birkaç",
-        "bir çok": "birçok",
-        "her hangi": "herhangi",
-        "hiç bir": "hiçbir"
+    private static let twoWordTDKMerges: [String: (replacement: String, ruleID: String)] = [
+        "bir kaç": ("birkaç", "spell.closed_tdk.merge"),
+        "bir çok": ("birçok", "spell.closed_tdk.merge"),
+        "her hangi": ("herhangi", "spell.closed_tdk.merge"),
+        "hiç bir": ("hiçbir", "spell.closed_tdk.merge"),
+        "oysa ki": ("oysaki", "spell.conjunction.ki"),
+        "madem ki": ("mademki", "spell.conjunction.ki"),
+        "meğer ki": ("meğerki", "spell.conjunction.ki")
     ]
 
     private let dictionary: HunspellDictionary
@@ -118,11 +121,11 @@ public struct SpellingEngine: Sendable {
                             || (t0.text.first?.isUppercase == true && t0.text.dropFirst().allSatisfy(\.isLowercase))
                         let w2IsAllLower = t2.text == w2Lower
                         if w1IsLowerOrTitle, w2IsAllLower,
-                           let mergedBase = Self.twoWordTDKMerges["\(w1Lower) \(w2Lower)"] {
+                           let mergedEntry = Self.twoWordTDKMerges["\(w1Lower) \(w2Lower)"] {
                             let isTitle = t0.text.first?.isUppercase == true
-                            let cased = isTitle ? TurkishLocale.capitalizedFirstCharacter(mergedBase) : mergedBase
+                            let cased = isTitle ? TurkishLocale.capitalizedFirstCharacter(mergedEntry.replacement) : mergedEntry.replacement
                             let rendered = applySentenceStartIfNeeded(cased, at: idx, in: tokens)
-                            twoWordMerges[idx] = (rendered, "spell.closed_tdk.merge")
+                            twoWordMerges[idx] = (rendered, mergedEntry.ruleID)
                             consumedByMerge.insert(idx)
                             consumedByMerge.insert(idx + 1)
                             consumedByMerge.insert(idx + 2)
@@ -226,6 +229,21 @@ public struct SpellingEngine: Sendable {
                             wordReplacements[index] = (rendered, "spell.joint.question_clitic", 0.96)
                             continue
                         }
+                    }
+
+                    if let morphSplit = MorphologicalCliticSplitter.splitIfApplicable(
+                        word: token.text,
+                        enableJointDeasciify: enableJointDeasciify,
+                        dictionary: dictionary,
+                        englishWordlist: englishWordlist
+                    ) {
+                        let rendered = applySentenceStartIfNeeded(
+                            morphSplit.replacement,
+                            at: index,
+                            in: tokens
+                        )
+                        wordReplacements[index] = (rendered, morphSplit.ruleID, 0.97)
+                        continue
                     }
                 }
 

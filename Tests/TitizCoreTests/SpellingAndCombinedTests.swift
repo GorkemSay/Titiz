@@ -20,6 +20,8 @@ struct SpellingAndCombinedTests {
             "spell.closed_tdk.lexicon",
             "spell.joint.closed_tdk",
             "spell.closed_tdk.merge",
+            "spell.conjunction.de_da",
+            "spell.conjunction.ki",
             "char.bucket1",
             "char.bucket2"
         ]
@@ -363,6 +365,64 @@ struct SpellingAndCombinedTests {
             #expect(res.correctedText == expected, "Input '\(input)' -> '\(res.correctedText)'")
             verifyEditRanges(res)
         }
+    }
+
+    @Test("Phase 5 v1.1.0: high-precision morphological de/da and ki subset with strict false-positive guards")
+    func phase5MorphologicalDeDaAndKiSubset() {
+        let spellingCases: [(String, String)] = [
+            (
+                "Yada hemde yinede dahada iyi olur; iyiki demekki tabiiki elbetteki belliki neyseki.",
+                "Ya da hem de yine de daha da iyi olur; iyi ki demek ki tabii ki elbette ki belli ki neyse ki."
+            ),
+            (
+                "Oysa ki madem ki geldin, meğer ki halbüki haberim yoktu.",
+                "Oysaki mademki geldin, meğerki halbuki haberim yoktu."
+            ),
+            (
+                "Zor olsada, geç gelsede, yapsada gitsemde vazgeçmem.",
+                "Zor olsa da, geç gelse de, yapsa da gitsem de vazgeçmem."
+            ),
+            (
+                "Baktımda dedimki gördümki sanırımki biliyorumki haklısın.",
+                "Baktım da dedim ki gördüm ki sanırım ki biliyorum ki haklısın."
+            )
+        ]
+        for (input, expected) in spellingCases {
+            let res = Self.engine.correct(input, mode: .spelling)
+            #expect(res.correctedText == expected, "Input '\(input)' -> '\(res.correctedText)'")
+            verifyEditRanges(res)
+        }
+
+        let combinedCase = Self.engine.correct(
+            "gec gelsede gordumki baktimki hazir, oyleki kaldiki yeterki gel.",
+            mode: .combined
+        )
+        #expect(
+            combinedCase.correctedText ==
+                "Geç gelse de gördüm ki baktım ki hazır, öyle ki kaldı ki yeter ki gel.",
+            "Got: '\(combinedCase.correctedText)'"
+        )
+        verifyEditRanges(combinedCase)
+
+        // Strict false-positive guards: valid locatives and -ki relativizers must NEVER be split
+        let cleanGuards = [
+            "Evde, masada, kasada, yolda, sende, bende, nede, nerede, kimde ve adımda sorun yok.",
+            "Elimdeki, evdeki, masadaki, sabahki, dünkü, şimdiki, yarınki ve benimki hazır."
+        ]
+        for clean in cleanGuards {
+            for mode in [CorrectionMode.spelling, .combined] {
+                let res = Self.engine.correct(clean, mode: mode)
+                #expect(res.correctedText == clean, "Unexpected change in \(mode): '\(res.correctedText)'")
+                #expect(res.edits.isEmpty)
+            }
+        }
+
+        let asciiLocative = Self.engine.correct(
+            "adimda ve elimdeki dosyalar sabahki toplantida hazirdi.",
+            mode: .combined
+        )
+        #expect(asciiLocative.correctedText == "Adımda ve elimdeki dosyalar sabahki toplantıda hazırdı.")
+        verifyEditRanges(asciiLocative)
     }
 
     private func verifyEditRanges(_ result: CorrectionResult) {

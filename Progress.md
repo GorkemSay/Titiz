@@ -354,3 +354,15 @@ Target gates (from `SPEC.md` Phase 2):
   - `swift test` — Passed (`exit 0`, **58 / 58 tests** in 10 suites passed in `4.536` seconds; 0 failures).
   - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates (`exit 0`): FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`, Bucket 1 recall `100.00% (70/70)`, overall in-scope recall `99.24% (131/132)`, edit precision `100.00% (131/131)`, Short `p50 = 0.964 ms / p95 = 1.132 ms`, Long `p50 = 8.982 ms / p95 = 9.701 ms`.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.1.0 Phase 5 — High-Precision Morphological `de/da` and `ki` Subset
+
+- **Implemented Changes (`rules.json`, `MorphologicalCliticSplitter.swift`, `SpellingEngine.swift`, `SpellingAndCombinedTests.swift`):**
+  - Added `spell.conjunction.de_da` and `spell.conjunction.ki` TDK rule metadata and 17 indisputable fixed conjunction entries (`yada -> ya da`, `hemde -> hem de`, `yinede -> yine de`, `genede -> gene de`, `dahada -> daha da`, `iyiki -> iyi ki`, `demekki -> demek ki`, `tabiiki -> tabii ki`, `elbetteki -> elbette ki`, `belliki -> belli ki`, `neyseki -> neyse ki`, `öyleki/oyleki -> öyle ki`, `kaldıki/kaldiki -> kaldı ki`, `yeterki -> yeter ki`, `halbüki -> halbuki`) to `rules.json`.
+  - Added SOMBAHÇEMİ two-word merges (`oysa ki -> oysaki`, `madem ki -> mademki`, `meğer ki -> meğerki`) in `SpellingEngine`.
+  - Added `MorphologicalCliticSplitter` for zero-ambiguity finite-verb + fused `de/da` and `ki` splits (`olsada -> olsa da`, `gelsede -> gelse de`, `yapsada -> yapsa da`, `gitsemde -> gitsem de`, `baktımda -> baktım da`, `dedimki -> dedim ki`, `gördümki -> gördüm ki`, `sanırımki -> sanırım ki`, `biliyorumki -> biliyorum ki`), strictly gated by Hunspell whole-word rejection and unsplit ASCII restoration guards (`evde`, `masada`, `adımda`, `elimdeki`, `sabahki`, `adimda -> adımda` 100% preserved).
+- **Verification Results:**
+  - `swift build` — Passed (`exit 0`, 0 errors, 0 Swift compiler warnings).
+  - `swift test` — Passed (`exit 0`, **59 / 59 tests** in 10 suites passed in `5.421` seconds; 0 failures).
+  - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates (`exit 0`): FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`, Bucket 1 recall `100.00% (70/70)`, overall in-scope recall `99.24% (131/132)`, edit precision `100.00% (131/131)`, Short `p50 = 1.001 ms / p95 = 1.161 ms`, Long `p50 = 9.442 ms / p95 = 9.831 ms`.
+- `SPEC.md` — Verified present and unmodified.
