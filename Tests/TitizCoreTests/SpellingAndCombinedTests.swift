@@ -12,6 +12,8 @@ struct SpellingAndCombinedTests {
         let expectedIDs = [
             "spell.punctuation.space_before",
             "spell.punctuation.space_after",
+            "spell.punctuation.multiple_spaces",
+            "spell.punctuation.bracket_spacing",
             "spell.capitalization.sentence_start",
             "spell.question_particle.separate",
             "spell.joint.question_clitic",
@@ -260,6 +262,51 @@ struct SpellingAndCombinedTests {
             verifyEditRanges(result)
         }
         _ = nfdInput
+    }
+
+    @Test("Phase 1 v1.1.0: bare domains/filenames, Turkish ordinal periods, multiple spaces, and bracket spacing")
+    func phase1LexerOrdinalsAndSpacing() {
+        let bareTech = Self.engine.correct(
+            "Detaylari Package.swift ve README.md icinde, ayrica github.com ile tdk.gov.tr uzerinden gorebilirsin.",
+            mode: .combined
+        )
+        #expect(
+            bareTech.correctedText ==
+                "Detayları Package.swift ve README.md içinde, ayrıca github.com ile tdk.gov.tr üzerinden görebilirsin."
+        )
+        verifyEditRanges(bareTech)
+
+        let bareWithSuffix = Self.engine.correct(
+            "degisiklikler Package.swift'te ve github.com'da yayinlandi.",
+            mode: .combined
+        )
+        #expect(bareWithSuffix.correctedText == "Değişiklikler Package.swift'te ve github.com'da yayınlandı.")
+        verifyEditRanges(bareWithSuffix)
+
+        let ordinals = Self.engine.correct(
+            "19. yuzyil edebiyati, 1. madde ve 2. el araba fiyatlari incelendi.",
+            mode: .combined
+        )
+        #expect(ordinals.correctedText == "19. yüzyıl edebiyatı, 1. madde ve 2. el araba fiyatları incelendi.")
+        verifyEditRanges(ordinals)
+
+        let cleanOrdinals = "19. yüzyıl boyunca 2. aşama ve 3. kez denendi."
+        let cleanOrdRes = Self.engine.correct(cleanOrdinals, mode: .spelling)
+        #expect(cleanOrdRes.correctedText == cleanOrdinals)
+        #expect(cleanOrdRes.edits.isEmpty)
+
+        let spacingFixes = Self.engine.correct(
+            "Bugun   toplanti  ( ek )  ve [ bilgi ] dosyasinda.",
+            mode: .combined
+        )
+        #expect(spacingFixes.correctedText == "Bugün toplantı (ek) ve [bilgi] dosyasında.")
+        verifyEditRanges(spacingFixes)
+
+        // Preserve leading indentation and newlines while collapsing intra-line double spaces
+        let indented = "    İlk   satır.\n    İkinci  satır."
+        let indentedRes = Self.engine.correct(indented, mode: .spelling)
+        #expect(indentedRes.correctedText == "    İlk satır.\n    İkinci satır.")
+        verifyEditRanges(indentedRes)
     }
 
     private func verifyEditRanges(_ result: CorrectionResult) {

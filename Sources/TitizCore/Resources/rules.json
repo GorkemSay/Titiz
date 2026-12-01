@@ -22,6 +22,24 @@
       ]
     },
     {
+      "id": "spell.punctuation.multiple_spaces",
+      "name": "Ardışık Boşluklar",
+      "explanationTR": "Sözcükler arasında birden fazla ardışık boşluk bırakılmaz; tek boşluk kullanılır.",
+      "tdkReferenceURL": "https://tdk.gov.tr/icerik/yazim-kurallari/noktalama-isaretleri-aciklamalar/",
+      "examples": [
+        { "before": "Bugün   toplantı var.", "after": "Bugün toplantı var." }
+      ]
+    },
+    {
+      "id": "spell.punctuation.bracket_spacing",
+      "name": "Ayraç İçi Boşluk",
+      "explanationTR": "Yay ayraç ( ) ve köşeli ayraç [ ] işaretlerinin hemen içinde boşluk bırakılmaz.",
+      "tdkReferenceURL": "https://tdk.gov.tr/icerik/yazim-kurallari/noktalama-isaretleri-aciklamalar/",
+      "examples": [
+        { "before": "Detaylar ( ek ) dosyada.", "after": "Detaylar (ek) dosyada." }
+      ]
+    },
+    {
       "id": "spell.capitalization.sentence_start",
       "name": "Cümle Başı Büyük Harf (tr_TR)",
       "explanationTR": "Cümleler büyük harfle başlar; Türkçe yerel ayar kurallarına göre i → İ ve ı → I dönüşümü uygulanır.",

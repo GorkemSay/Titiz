@@ -171,4 +171,31 @@ struct StructuralLexerAndTier0Tests {
         #expect(words[2].protection?.structuralKind == .camelOrMixedIdentifier)
         #expect(words.last?.kind == .punctuation)
     }
+
+    @Test("Bare domains, localhost URLs, and bare filenames are Tier 0 protected without catching Turkish missing-space typos")
+    func bareDomainsAndFilenames() {
+        let sample = "Dosyalar: Package.swift, README.md, rules.json, tr_freq.bin ve Package.swift'te; siteler: github.com, tdk.gov.tr, apple.com/tr, localhost:8080 ve github.com'da."
+        let doc = engine.analyze(sample)
+
+        func hasProtected(_ text: String, kind: StructuralProtectionKind) -> Bool {
+            doc.tokens.contains {
+                $0.text == text && $0.protection?.tier == .tier0Structural && $0.protection?.structuralKind == kind
+            }
+        }
+
+        #expect(hasProtected("Package.swift", kind: .filePath))
+        #expect(hasProtected("README.md", kind: .filePath))
+        #expect(hasProtected("rules.json", kind: .filePath))
+        #expect(hasProtected("tr_freq.bin", kind: .filePath))
+        #expect(hasProtected("Package.swift'te", kind: .filePath))
+        #expect(hasProtected("github.com", kind: .url))
+        #expect(hasProtected("tdk.gov.tr", kind: .url))
+        #expect(hasProtected("apple.com/tr", kind: .url))
+        #expect(hasProtected("localhost:8080", kind: .url))
+        #expect(hasProtected("github.com'da", kind: .url))
+
+        // Ordinary Turkish missing-space periods and Turkish-word collisions (bin, de, dev) must NOT be treated as spans
+        let typoDoc = engine.analyze("merhaba.dunya bitti.bin geldi.de bitti.dev")
+        #expect(typoDoc.tokens.allSatisfy { !$0.isProtected })
+    }
 }

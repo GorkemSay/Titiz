@@ -306,3 +306,15 @@ Target gates (from `SPEC.md` Phase 2):
   - Updated `TitizLogoBadge` in `LiquidGlassSurface.swift` (`Canvas`, `24×24pt` in `MainPopoverView.swift`) and refreshed `README.md` icon description while keeping `MenuBarController.swift`'s monochrome template mark unchanged.
   - Verified (`swift build` 0 errors/warnings; `swift test` **52 / 52 tests** in 10 suites passed in `5.035` seconds; `./scripts/bundle-app.sh` `.zip` SHA-256 `753b4679612126195340d17bdc2ed93f4a4ec3633ae60dc6b12c1efa0261a0f2`, `.dmg` SHA-256 `e11ab4b35e77177e13c2598a8d83ad40bcf89dabc533b653e92882fa9ad43de2`; `codesign --verify --deep --strict dist/Titiz.app` passed).
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.1.0 Phase 1 — Lexer Bare Domains/Filenames, Ordinal Periods & Spacing Rules
+
+- **Implemented Changes (`StructuralLexer.swift`, `PunctuationSpacer.swift`, `SpellingEngine.swift`, `rules.json`, `StructuralLexerAndTier0Tests.swift`, `SpellingAndCombinedTests.swift`):**
+  - Added Tier 0 protection in `StructuralLexer` for bare filenames (`Package.swift`, `README.md`, `rules.json`, `tr_freq.bin`, plus apostrophe-inflected forms like `Package.swift'te`) and bare domain / `localhost:port` URLs (`github.com`, `tdk.gov.tr`, `apple.com/tr`, `localhost:8080`, `github.com'da`), excluding Turkish-word collisions (`bin`, `ini`, `tar`, `de`, `dev`, `me`, `in`, `is`, `it`).
+  - Added `isOrdinalNumberPeriod(at:in:)` in `SpellingEngine` so Turkish ordinal numbers (`19. yüzyıl`, `1. madde`, `2. el`) never trigger sentence-start capitalization.
+  - Extended `PunctuationSpacer` and `SpellingEngine` with `spell.punctuation.multiple_spaces` (collapsing intra-line consecutive ASCII spaces while preserving leading indentation/newlines) and `spell.punctuation.bracket_spacing` (removing inner horizontal spaces inside `(...)` and `[...]`), with TDK metadata in `rules.json`.
+- **Verification Results:**
+  - `swift build` — Passed (`exit 0`, 0 errors, 0 Swift compiler warnings).
+  - `swift test` — Passed (`exit 0`, **54 / 54 tests** in 10 suites passed in `5.262` seconds; 0 failures).
+  - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates (`exit 0`): FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`, Bucket 1 recall `100.00% (70/70)`, overall in-scope recall `99.24% (131/132)`, edit precision `100.00% (131/131)`, Short `p50 = 0.848 ms / p95 = 1.040 ms`, Long `p50 = 8.448 ms / p95 = 9.459 ms`.
+- `SPEC.md` — Verified present and unmodified.

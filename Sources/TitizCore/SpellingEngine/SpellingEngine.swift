@@ -210,10 +210,12 @@ public struct SpellingEngine: Sendable {
                 )
 
                 let originalSlice = wsToken.text + punctToken.text
+                let isClosingBracket = punctToken.text == ")" || punctToken.text == "]"
+                let ruleID = isClosingBracket ? "spell.punctuation.bracket_spacing" : "spell.punctuation.space_before"
                 edits.append(
                     Edit(
                         origin: .spelling,
-                        ruleID: "spell.punctuation.space_before",
+                        ruleID: ruleID,
                         bucket: nil,
                         confidence: 0.99,
                         original: originalSlice,
@@ -231,6 +233,70 @@ public struct SpellingEngine: Sendable {
             }
 
             let token = tokens[index]
+
+            if let spacing = spacingPlan[index],
+               spacing.dropTrailingWhitespace,
+               index + 1 < tokens.count,
+               tokens[index + 1].kind == .whitespace {
+                let wsToken = tokens[index + 1]
+                let origSpan = UTF16Range(
+                    location: token.utf16Range.location,
+                    length: token.utf16Range.length + wsToken.utf16Range.length
+                )
+                let origRange = document.normalized.originalUTF16Range(for: origSpan)
+                let replacement = token.text
+                let correctedRange = UTF16Range(
+                    location: correctedUTF16Cursor,
+                    length: replacement.utf16.count
+                )
+
+                edits.append(
+                    Edit(
+                        origin: .spelling,
+                        ruleID: "spell.punctuation.bracket_spacing",
+                        bucket: nil,
+                        confidence: 0.99,
+                        original: token.text + wsToken.text,
+                        replacement: replacement,
+                        alternatives: [],
+                        originalRange: origRange,
+                        correctedRange: correctedRange
+                    )
+                )
+
+                correctedText.append(replacement)
+                correctedUTF16Cursor += replacement.utf16.count
+                index += 2
+                continue
+            }
+
+            if let spacing = spacingPlan[index], spacing.collapseMultipleSpaces {
+                let origRange = document.normalized.originalUTF16Range(for: token.utf16Range)
+                let replacement = " "
+                let correctedRange = UTF16Range(
+                    location: correctedUTF16Cursor,
+                    length: replacement.utf16.count
+                )
+
+                edits.append(
+                    Edit(
+                        origin: .spelling,
+                        ruleID: "spell.punctuation.multiple_spaces",
+                        bucket: nil,
+                        confidence: 0.99,
+                        original: token.text,
+                        replacement: replacement,
+                        alternatives: [],
+                        originalRange: origRange,
+                        correctedRange: correctedRange
+                    )
+                )
+
+                correctedText.append(replacement)
+                correctedUTF16Cursor += replacement.utf16.count
+                index += 1
+                continue
+            }
 
             if let spacing = spacingPlan[index], spacing.insertTrailingSpace {
                 let replacement = token.text + " "
@@ -331,8 +397,9 @@ public struct SpellingEngine: Sendable {
                 guard Self.sentenceEndingPunctuation.contains(tok.text) else {
                     return false
                 }
-                // Ellipsis `...` ends a sentence; abbreviation periods (`Dr.`, `vb.`) do not.
-                if tok.text == "." && isAbbreviationPeriod(at: cursor, in: tokens) {
+                // Ellipsis `...` ends a sentence; abbreviation periods (`Dr.`, `vb.`) and Turkish
+                // ordinal number periods (`1. madde`, `19. yüzyıl`, `2. el`) do not.
+                if tok.text == "." && isNonSentenceEndingPeriod(at: cursor, in: tokens) {
                     return false
                 }
                 return true
@@ -371,7 +438,7 @@ public struct SpellingEngine: Sendable {
                     return false
                 }
                 if tok.kind == .punctuation, Self.sentenceEndingPunctuation.contains(tok.text) {
-                    if tok.text == "." && isAbbreviationPeriod(at: cursor, in: tokens) {
+                    if tok.text == "." && isNonSentenceEndingPeriod(at: cursor, in: tokens) {
                         cursor += 1
                         continue
                     }
@@ -415,7 +482,7 @@ public struct SpellingEngine: Sendable {
                     return false
                 }
                 if Self.sentenceEndingPunctuation.contains(tok.text),
-                   !(tok.text == "." && isAbbreviationPeriod(at: cursor, in: tokens)) {
+                   !(tok.text == "." && isNonSentenceEndingPeriod(at: cursor, in: tokens)) {
                     return false
                 }
             case .word:
@@ -434,6 +501,10 @@ public struct SpellingEngine: Sendable {
         return false
     }
 
+    private func isNonSentenceEndingPeriod(at periodIndex: Int, in tokens: [Token]) -> Bool {
+        isAbbreviationPeriod(at: periodIndex, in: tokens) || isOrdinalNumberPeriod(at: periodIndex, in: tokens)
+    }
+
     private func isAbbreviationPeriod(at periodIndex: Int, in tokens: [Token]) -> Bool {
         guard periodIndex >= 1 else { return false }
         let prev = tokens[periodIndex - 1]
@@ -441,6 +512,13 @@ public struct SpellingEngine: Sendable {
 
         let lowered = TurkishLocale.lowercased(prev.text)
         return Self.abbreviationWords.contains(lowered)
+    }
+
+    private func isOrdinalNumberPeriod(at periodIndex: Int, in tokens: [Token]) -> Bool {
+        guard periodIndex >= 1 else { return false }
+        let prev = tokens[periodIndex - 1]
+        guard prev.kind == .protectedSpan(.numericOrVersion) else { return false }
+        return !prev.text.isEmpty && prev.text.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
     private func shouldCapitalizeSentenceStartWord(_ word: String) -> Bool {

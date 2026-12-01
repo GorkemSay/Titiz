@@ -4,9 +4,36 @@ import Foundation
 /// regular words, and apostrophe-inflected words (`'` / `’`).
 public enum StructuralLexer {
     private static let knownFileExtensions: Set<String> = [
-        "swift", "json", "md", "py", "sh", "txt", "h", "c", "cpp", "cxx", "hxx",
+        "swift", "json", "md", "py", "sh", "txt", "h", "c", "cpp", "cxx", "hxx", "hpp",
         "dic", "aff", "app", "dmg", "zip", "plist", "yaml", "yml", "toml", "xml",
-        "html", "css", "js", "ts", "png", "svg", "pdf", "log", "csv"
+        "html", "css", "js", "ts", "tsx", "jsx", "png", "jpg", "jpeg", "svg", "pdf",
+        "log", "csv", "gz", "icns", "bin", "rs", "kt", "java", "rb", "php", "sql",
+        "env", "lock", "cfg", "conf", "rtf", "docx", "xlsx", "pptx", "mp4", "mp3",
+        "wav", "mov", "webp", "gif", "ico", "wasm", "xcodeproj", "pbxproj"
+    ]
+
+    /// Unambiguous file extensions safe to match on bare `<name>.<ext>` filenames without a slash.
+    /// Excludes 1-letter extensions (`h`, `c`) and Turkish word collisions (`bin`, `ini`, `tar`).
+    private static let bareFilenameExtensions: Set<String> = [
+        "swift", "json", "md", "py", "sh", "txt", "cpp", "cxx", "hxx", "hpp",
+        "dic", "aff", "app", "dmg", "zip", "plist", "yaml", "yml", "toml", "xml",
+        "html", "css", "js", "ts", "tsx", "jsx", "png", "jpg", "jpeg", "svg", "pdf",
+        "log", "csv", "gz", "icns", "rs", "kt", "java", "rb", "php", "sql",
+        "env", "lock", "cfg", "conf", "rtf", "docx", "xlsx", "pptx", "mp4", "mp3",
+        "wav", "mov", "webp", "gif", "ico", "wasm", "xcodeproj", "pbxproj"
+    ]
+
+    /// Extensions that require an identifier-style stem (`_` or `-`) when matched without a slash
+    /// to avoid colliding with common Turkish words (e.g. `tr_freq.bin` vs missing-space `bitti.bin`).
+    private static let identifierOnlyFilenameExtensions: Set<String> = [
+        "bin", "ini", "tar"
+    ]
+
+    /// Unambiguous TLDs for bare domain names (`github.com`, `tdk.gov.tr`, `apple.com/tr`).
+    /// Strictly excludes TLDs that collide with Turkish words (e.g. `de`, `dev`, `me`, `in`, `is`, `it`).
+    private static let bareDomainTLDs: Set<String> = [
+        "com", "org", "net", "edu", "gov", "io", "ai", "gg", "xyz",
+        "info", "tech", "cloud", "tr", "uk", "eu", "fm", "tv"
     ]
 
     private static let trailingURLStopPunctuation: Set<Character> = [
@@ -122,6 +149,70 @@ public enum StructuralLexer {
                         structuralKind: .filePath
                     )
                 )
+                continue
+            }
+
+            // 5b. Bare filenames without slashes (e.g. Package.swift, README.md, rules.json, tr_freq.bin)
+            if isAtWordBoundaryBefore(cursor, in: text),
+               let stemEnd = matchBareFilenameEnd(in: text, from: cursor) {
+                if let apostropheMatch = matchApostropheSuffix(in: text, from: stemEnd) {
+                    let stem = String(text[cursor..<stemEnd])
+                    emit(
+                        apostropheMatch.end,
+                        kind: .apostropheWord(
+                            stem: stem,
+                            apostrophe: apostropheMatch.apostrophe,
+                            suffix: apostropheMatch.suffix
+                        ),
+                        protection: ProtectionInfo(
+                            tier: .tier0Structural,
+                            reason: "Bare filename with suffix",
+                            structuralKind: .filePath
+                        )
+                    )
+                } else {
+                    emit(
+                        stemEnd,
+                        kind: .protectedSpan(.filePath),
+                        protection: ProtectionInfo(
+                            tier: .tier0Structural,
+                            reason: "Bare filename",
+                            structuralKind: .filePath
+                        )
+                    )
+                }
+                continue
+            }
+
+            // 5c. Bare domain names and localhost:port URLs (e.g. github.com, tdk.gov.tr, localhost:8080)
+            if isAtWordBoundaryBefore(cursor, in: text),
+               let stemEnd = matchBareDomainEnd(in: text, from: cursor) {
+                if let apostropheMatch = matchApostropheSuffix(in: text, from: stemEnd) {
+                    let stem = String(text[cursor..<stemEnd])
+                    emit(
+                        apostropheMatch.end,
+                        kind: .apostropheWord(
+                            stem: stem,
+                            apostrophe: apostropheMatch.apostrophe,
+                            suffix: apostropheMatch.suffix
+                        ),
+                        protection: ProtectionInfo(
+                            tier: .tier0Structural,
+                            reason: "Bare domain URL with suffix",
+                            structuralKind: .url
+                        )
+                    )
+                } else {
+                    emit(
+                        stemEnd,
+                        kind: .protectedSpan(.url),
+                        protection: ProtectionInfo(
+                            tier: .tier0Structural,
+                            reason: "Bare domain or localhost URL",
+                            structuralKind: .url
+                        )
+                    )
+                }
                 continue
             }
 
@@ -447,6 +538,133 @@ public enum StructuralLexer {
         }
 
         return nil
+    }
+
+    private static func matchBareFilenameEnd(in text: String, from start: String.Index) -> String.Index? {
+        let first = text[start]
+        guard first.isASCII && (first.isLetter || first.isNumber || first == "_") else {
+            return nil
+        }
+
+        var end = start
+        while end < text.endIndex, isASCIIPathSegmentChar(text[end]) {
+            end = text.index(after: end)
+        }
+        end = trimTrailingGeneralPunctuation(in: text, start: start, end: end)
+
+        // Must stop on a clean boundary (next char cannot be a letter or number, e.g. non-ASCII Turkish letters).
+        if end < text.endIndex {
+            let next = text[end]
+            if next.isLetter || next.isNumber {
+                return nil
+            }
+        }
+
+        let candidate = text[start..<end]
+        guard candidate.contains(".") else {
+            return nil
+        }
+
+        let parts = candidate.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count >= 2, parts.allSatisfy({ !$0.isEmpty }) else {
+            return nil
+        }
+
+        let ext = parts.last!.lowercased()
+        if bareFilenameExtensions.contains(ext) {
+            return end
+        }
+
+        if identifierOnlyFilenameExtensions.contains(ext) {
+            let stemPart = parts.dropLast().joined(separator: ".")
+            if stemPart.contains("_") || stemPart.contains("-") {
+                return end
+            }
+        }
+
+        return nil
+    }
+
+    private static func matchBareDomainEnd(in text: String, from start: String.Index) -> String.Index? {
+        let first = text[start]
+        guard first.isASCII && (first.isLetter || first.isNumber) else {
+            return nil
+        }
+
+        var end = start
+        while end < text.endIndex {
+            let ch = text[end]
+            if ch.isWhitespace || ch == "'" || ch == "’" {
+                break
+            }
+            end = text.index(after: end)
+        }
+
+        end = trimTrailingURLPunctuation(in: text, start: start, end: end)
+        guard end > start else {
+            return nil
+        }
+
+        // Must stop on a clean boundary (no glued non-ASCII letters).
+        if end < text.endIndex {
+            let next = text[end]
+            if next.isLetter || next.isNumber {
+                return nil
+            }
+        }
+
+        let candidate = text[start..<end]
+        guard candidate.allSatisfy(\.isASCII) else {
+            return nil
+        }
+
+        // Split authority (host[:port]) from optional /path
+        let authority: Substring
+        if let slashIdx = candidate.firstIndex(of: "/") {
+            authority = candidate[..<slashIdx]
+        } else {
+            authority = candidate
+        }
+
+        // Reject email-like authorities
+        guard !authority.contains("@") else {
+            return nil
+        }
+
+        let host: Substring
+        if let colonIdx = authority.firstIndex(of: ":") {
+            host = authority[..<colonIdx]
+            let port = authority[authority.index(after: colonIdx)...]
+            guard !port.isEmpty, port.count <= 5, port.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+                return nil
+            }
+            if host.lowercased() == "localhost" {
+                return end
+            }
+        } else {
+            host = authority
+        }
+
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count >= 2 else {
+            return nil
+        }
+
+        for label in labels {
+            guard !label.isEmpty,
+                  label.first != "-",
+                  label.last != "-",
+                  label.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else {
+                return nil
+            }
+        }
+
+        let tld = labels.last!.lowercased()
+        guard bareDomainTLDs.contains(tld) else {
+            return nil
+        }
+
+        return end
     }
 
     private static func matchHandleEnd(in text: String, from start: String.Index) -> String.Index? {
