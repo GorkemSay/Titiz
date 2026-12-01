@@ -330,3 +330,14 @@ Target gates (from `SPEC.md` Phase 2):
   - `swift test` — Passed (`exit 0`, **56 / 56 tests** in 10 suites passed in `4.591` seconds; 0 failures).
   - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates (`exit 0`): FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`, Bucket 1 recall `100.00% (70/70)`, overall in-scope recall `99.24% (131/132)`, edit precision `100.00% (131/131)`, Short `p50 = 0.884 ms / p95 = 1.036 ms`, Long `p50 = 8.865 ms / p95 = 9.440 ms`.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.1.0 Phase 3 — Bidirectional Bucket 2 Viterbi Chains & Long-Word Harmony Beam Search
+
+- **Implemented Changes (`CharacterEngine.swift`, `CandidateGenerator.swift`, `CharacterEngineTests.swift`):**
+  - Added exact Viterbi DP (`solveAdjacentBucket2Chains`) over contiguous chains of 2+ adjacent Bucket 2 tokens in `CharacterEngine`, providing symmetric bidirectional bigram `pmiBoost` context (`uc gun -> üç gün`, `on uc -> on üç`, `ic isleri -> iç işleri`, `yuz yil -> yüz yıl`) while keeping foreign-phrase / language-context guards strictly bound to committed `updatedStems`.
+  - Upgraded `CandidateGenerator.generateBoundedCandidates` for 8+-mutable-char agglutinative Turkish words (`karsilastirildiginda -> karşılaştırıldığında`, `gorusemeyecegimizi -> görüşemeyeceğimizi`, `duzenleyebileceginiz -> düzenleyebileceğiniz`, `calistirabildigimiz -> çalıştırabildiğimiz`) with harmony-seeded 1-flip/2-flip consonant expansion and 3-flip weakest-GPA beam combinations within the 128-probe cap.
+- **Verification Results:**
+  - `swift build` — Passed (`exit 0`, 0 errors, 0 Swift compiler warnings).
+  - `swift test` — Passed (`exit 0`, **57 / 57 tests** in 10 suites passed in `4.170` seconds; 0 failures).
+  - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates (`exit 0`): FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`, Bucket 1 recall `100.00% (70/70)`, overall in-scope recall `99.24% (131/132)`, edit precision `100.00% (131/131)`, Short `p50 = 0.877 ms / p95 = 1.087 ms`, Long `p50 = 8.518 ms / p95 = 8.874 ms`.
+- `SPEC.md` — Verified present and unmodified.

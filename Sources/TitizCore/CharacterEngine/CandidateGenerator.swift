@@ -210,10 +210,55 @@ public enum CandidateGenerator {
             return copy
         }
 
+        // 0-flip GPA prediction and vowel-harmony templates seeded from existing Turkish vowels
+        appendIfNew(gpaChars)
+
+        let hasExistingFront = chars.contains { frontVowels.contains($0) }
+        let hasExistingBack = chars.contains { backVowels.contains($0) }
+        let frontBase = applyHarmony(base: gpaChars, orig: chars, mutableIndices: mutableIndices, front: true)
+        let backBase = applyHarmony(base: gpaChars, orig: chars, mutableIndices: mutableIndices, front: false)
+
+        if !hasExistingBack {
+            appendIfNew(frontBase)
+        }
+        if !hasExistingFront {
+            appendIfNew(backBase)
+        }
+
         // 1-flip neighbors of GPA prediction
         for idx in orderedPositions {
             if ordered.count >= limit { break }
             appendIfNew(toggled(gpaChars, at: idx))
+        }
+
+        // 1-flip & 2-flip consonant-only neighbors of harmony-aligned seeds (catches 3+ error agglutinative words)
+        let consonantPositions = orderedPositions.filter { idx in
+            switch chars[idx] {
+            case "c", "C", "g", "G", "s", "S":
+                return true
+            default:
+                return false
+            }
+        }
+
+        var harmonySeeds: [[Character]] = []
+        if !hasExistingBack { harmonySeeds.append(frontBase) }
+        if !hasExistingFront { harmonySeeds.append(backBase) }
+        if harmonySeeds.isEmpty { harmonySeeds = [frontBase, backBase] }
+
+        for seed in harmonySeeds {
+            for idx in consonantPositions {
+                if ordered.count >= limit { break }
+                appendIfNew(toggled(seed, at: idx))
+            }
+            for i in 0..<consonantPositions.count {
+                if ordered.count >= limit { break }
+                let first = toggled(seed, at: consonantPositions[i])
+                for j in (i + 1)..<consonantPositions.count {
+                    if ordered.count >= limit { break }
+                    appendIfNew(toggled(first, at: consonantPositions[j]))
+                }
+            }
         }
 
         // 2-flip neighbors of GPA prediction
@@ -226,19 +271,24 @@ public enum CandidateGenerator {
             }
         }
 
-        // Vowel-harmony templates (front vs back vowels) seeded from existing Turkish vowels
-        let hasExistingFront = chars.contains { frontVowels.contains($0) }
-        let hasExistingBack = chars.contains { backVowels.contains($0) }
-
-        if !hasExistingBack {
-            appendIfNew(applyHarmony(base: gpaChars, orig: chars, mutableIndices: mutableIndices, front: true))
+        // 3-flip combinations among the weakest GPA positions
+        let weakPositions = Array(orderedPositions.prefix(6))
+        if weakPositions.count >= 3 {
+            for i in 0..<weakPositions.count {
+                if ordered.count >= limit { break }
+                let first = toggled(gpaChars, at: weakPositions[i])
+                for j in (i + 1)..<weakPositions.count {
+                    if ordered.count >= limit { break }
+                    let second = toggled(first, at: weakPositions[j])
+                    for k in (j + 1)..<weakPositions.count {
+                        if ordered.count >= limit { break }
+                        appendIfNew(toggled(second, at: weakPositions[k]))
+                    }
+                }
+            }
         }
-        if !hasExistingFront {
-            appendIfNew(applyHarmony(base: gpaChars, orig: chars, mutableIndices: mutableIndices, front: false))
-        }
 
-        let frontBase = applyHarmony(base: gpaChars, orig: chars, mutableIndices: mutableIndices, front: true)
-        let backBase = applyHarmony(base: gpaChars, orig: chars, mutableIndices: mutableIndices, front: false)
+        // Remaining 1-flip general neighbors of front/back harmony bases
         for idx in orderedPositions {
             if ordered.count >= limit { break }
             appendIfNew(toggled(frontBase, at: idx))

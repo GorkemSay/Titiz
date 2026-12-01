@@ -225,4 +225,37 @@ struct CharacterEngineTests {
         #expect(foreignRes.correctedText == foreignProtected)
         #expect(foreignRes.edits.isEmpty)
     }
+
+    @Test("Phase 3 v1.1.0: bidirectional Bucket 2 Viterbi chains and 8+-mutable-char agglutinative words")
+    func phase3ViterbiChainsAndLongAgglutinativeWords() {
+        let chains: [(String, String)] = [
+            ("uc gun sonra gorusuruz", "üç gün sonra görüşürüz"),
+            ("on uc yasinda", "on üç yaşında"),
+            ("ic isleri bakanligi", "iç işleri bakanlığı"),
+            ("yuz yil sonra", "yüz yıl sonra")
+        ]
+        for (input, expected) in chains {
+            let res = Self.engine.correct(input, mode: .character)
+            #expect(res.correctedText == expected, "Input '\(input)' produced '\(res.correctedText)' instead of '\(expected)'")
+        }
+
+        // Negative guard: English phrases must never hallucinate Turkish context through Viterbi chains
+        for english in ["Turn on gun.", "Server is down."] {
+            let res = Self.engine.correct(english, mode: .character)
+            #expect(res.correctedText == english)
+            #expect(res.edits.isEmpty)
+        }
+
+        // Long agglutinative Turkish words with 8+ mutable ASCII positions
+        let longWords: [(String, String)] = [
+            ("karsilastirildiginda", "karşılaştırıldığında"),
+            ("gorusemeyecegimizi", "görüşemeyeceğimizi"),
+            ("duzenleyebileceginiz", "düzenleyebileceğiniz"),
+            ("calistirabildigimiz", "çalıştırabildiğimiz")
+        ]
+        for (input, expected) in longWords {
+            let res = Self.engine.correct(input, mode: .character)
+            #expect(res.correctedText == expected, "Long word '\(input)' produced '\(res.correctedText)' instead of '\(expected)'")
+        }
+    }
 }

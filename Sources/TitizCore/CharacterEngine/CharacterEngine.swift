@@ -166,12 +166,21 @@ public struct CharacterEngine: Sendable {
         }
 
         // Pass 2: Disambiguate Bucket 2 candidates using Pass-1-restored neighbors + frequency + GPA.
+        // For contiguous Bucket 2 chains (e.g. `uc gun -> üç gün`, `on uc -> on üç`, `ic isleri -> iç işleri`),
+        // run a lightweight Viterbi DP pass to provide provisional bidirectional bigram context while still
+        // enforcing the exact same conservative per-token confidence gates.
+        let provisionalChainStems = solveAdjacentBucket2Chains(
+            pendingBucket2: pendingBucket2,
+            tokens: tokens,
+            updatedStems: updatedStems
+        )
         var pendingSuggestions: [Int: [String]] = [:]
 
         for item in pendingBucket2 {
             let tokenIdx = item.tokenIndex
-            let prevWord = neighborStem(before: tokenIdx, in: tokens, updatedStems: updatedStems)
-            let nextWord = neighborStem(after: tokenIdx, in: tokens, updatedStems: updatedStems)
+            let scoringStems = provisionalChainStems.merging(updatedStems) { _, committed in committed }
+            let prevWord = neighborStem(before: tokenIdx, in: tokens, updatedStems: scoringStems)
+            let nextWord = neighborStem(after: tokenIdx, in: tokens, updatedStems: scoringStems)
 
             let candidateList = [item.stem] + item.result.validAlternatives
             let scoredCandidates: [(candidate: String, score: Double)] = candidateList.map { cand in
@@ -396,6 +405,122 @@ public struct CharacterEngine: Sendable {
     }
 
     // MARK: - Private Context Helpers
+
+    /// Runs exact Viterbi DP over contiguous chains of 2+ adjacent `PendingBucket2Item`s so
+    /// neighboring ambiguous tokens (e.g. `uc gun`, `on uc`, `ic isleri`) inform each other's
+    /// bigram `pmiBoost` scores symmetrically before the conservative decision gate runs.
+    private func solveAdjacentBucket2Chains(
+        pendingBucket2: [PendingBucket2Item],
+        tokens: [Token],
+        updatedStems: [Int: String]
+    ) -> [Int: String] {
+        guard pendingBucket2.count >= 2 else { return [:] }
+
+        var provisional: [Int: String] = [:]
+        var chainStart = 0
+
+        while chainStart < pendingBucket2.count {
+            var chainEnd = chainStart
+            while chainEnd + 1 < pendingBucket2.count,
+                  neighborTokenIndex(after: pendingBucket2[chainEnd].tokenIndex, in: tokens)
+                      == pendingBucket2[chainEnd + 1].tokenIndex {
+                chainEnd += 1
+            }
+
+            if chainEnd > chainStart {
+                let chain = Array(pendingBucket2[chainStart...chainEnd])
+                let leftFixed = neighborStem(before: chain[0].tokenIndex, in: tokens, updatedStems: updatedStems)
+                let rightFixed = neighborStem(after: chain[chain.count - 1].tokenIndex, in: tokens, updatedStems: updatedStems)
+
+                let candidateSets: [[String]] = chain.map { [$0.stem] + $0.result.validAlternatives }
+                let unaryScores: [[Double]] = chain.enumerated().map { pos, item in
+                    candidateSets[pos].map { cand in
+                        let uni = frequencyTable.unigramLog10(cand)
+                        let gpaAgree = gpaScorer.agreementScore(
+                            candidate: cand,
+                            original: item.stem,
+                            predictions: item.predictions
+                        )
+                        var score = uni + config.gpaWeight * gpaAgree
+                        if pos == 0, let leftFixed {
+                            score += config.bigramWeight * frequencyTable.pmiBoost(previous: leftFixed, current: cand)
+                        }
+                        if pos == chain.count - 1, let rightFixed {
+                            score += config.bigramWeight * frequencyTable.pmiBoost(previous: cand, current: rightFixed)
+                        }
+                        return score
+                    }
+                }
+
+                var dp = unaryScores[0]
+                var backpointers: [[Int]] = Array(repeating: [], count: chain.count)
+
+                for pos in 1..<chain.count {
+                    let prevCands = candidateSets[pos - 1]
+                    let currCands = candidateSets[pos]
+                    var nextDP = Array(repeating: -Double.greatestFiniteMagnitude, count: currCands.count)
+                    var bp = Array(repeating: 0, count: currCands.count)
+
+                    for currIdx in currCands.indices {
+                        let currCand = currCands[currIdx]
+                        for prevIdx in prevCands.indices {
+                            let trans = config.bigramWeight * frequencyTable.pmiBoost(
+                                previous: prevCands[prevIdx],
+                                current: currCand
+                            )
+                            let candidateTotal = dp[prevIdx] + trans + unaryScores[pos][currIdx]
+                            if candidateTotal > nextDP[currIdx] {
+                                nextDP[currIdx] = candidateTotal
+                                bp[currIdx] = prevIdx
+                            }
+                        }
+                    }
+
+                    dp = nextDP
+                    backpointers[pos] = bp
+                }
+
+                var bestLastIdx = 0
+                for idx in 1..<dp.count where dp[idx] > dp[bestLastIdx] {
+                    bestLastIdx = idx
+                }
+
+                var chosen = Array(repeating: 0, count: chain.count)
+                chosen[chain.count - 1] = bestLastIdx
+                for pos in stride(from: chain.count - 1, through: 1, by: -1) {
+                    chosen[pos - 1] = backpointers[pos][chosen[pos]]
+                }
+
+                for pos in chain.indices {
+                    provisional[chain[pos].tokenIndex] = candidateSets[pos][chosen[pos]]
+                }
+            }
+
+            chainStart = chainEnd + 1
+        }
+
+        return provisional
+    }
+
+    private func neighborTokenIndex(after index: Int, in tokens: [Token]) -> Int? {
+        var cursor = index + 1
+        while cursor < tokens.count {
+            let tok = tokens[cursor]
+            switch tok.kind {
+            case .whitespace:
+                if tok.text.contains(where: \.isNewline) { return nil }
+                cursor += 1
+            case .punctuation:
+                if ".!?;:\"".contains(tok.text) { return nil }
+                cursor += 1
+            case .word, .apostropheWord:
+                return cursor
+            case .protectedSpan:
+                return nil
+            }
+        }
+        return nil
+    }
 
     private func neighborStem(
         before index: Int,
