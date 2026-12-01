@@ -203,12 +203,25 @@ public struct CharacterEngine: Sendable {
             var shouldApply = false
             var computedConfidence = 0.0
 
+            let prevLangWord = nearestLanguageNeighbor(before: tokenIdx, in: tokens, updatedStems: updatedStems)
+            let nextLangWord = nearestLanguageNeighbor(after: tokenIdx, in: tokens, updatedStems: updatedStems)
+            let prevIsForeign = isForeignContextWord(prevLangWord)
+            let nextIsForeign = isForeignContextWord(nextLangWord)
+            let prevIsTurkish = isTurkishContextWord(prevLangWord)
+            let nextIsTurkish = isTurkishContextWord(nextLangWord)
+            let sentLang = sentenceLanguageContext(around: tokenIdx, in: tokens, updatedStems: updatedStems)
+
+            let isEmbeddedInForeignContext =
+                (prevIsForeign && !nextIsTurkish)
+                || (nextIsForeign && !prevIsTurkish)
+                || (sentLang.foreignCount > sentLang.turkishCount)
+
             if isEnglishWord && !item.result.originalIsValid {
-                let hasForeignContext = isForeignContextWord(prevWord) || isForeignContextWord(nextWord)
-                let hasTurkishContext = isTurkishContextWord(prevWord) || isTurkishContextWord(nextWord)
+                let hasTurkishContext =
+                    prevIsTurkish || nextIsTurkish || (sentLang.turkishCount >= 1 && sentLang.foreignCount == 0)
                 let bestUni = frequencyTable.unigramLog10(bestAlt.candidate)
 
-                if !hasForeignContext && hasTurkishContext {
+                if !isEmbeddedInForeignContext && hasTurkishContext {
                     let marginOverRunnerUp = bestAlt.score - secondScore
                     let marginOverOrig = bestAlt.score - origScore
                     if marginOverOrig >= config.englishCollisionMargin,
@@ -219,9 +232,11 @@ public struct CharacterEngine: Sendable {
                     }
                 }
             } else if item.result.originalIsValid {
+                let blockedByForeignContext = isEnglishWord && isEmbeddedInForeignContext
                 let marginOverOrig = bestAlt.score - origScore
                 let marginOverRunnerUp = bestAlt.score - secondScore
-                if marginOverOrig >= config.originalValidOverrideThreshold,
+                if !blockedByForeignContext,
+                   marginOverOrig >= config.originalValidOverrideThreshold,
                    marginOverRunnerUp >= config.runnerUpMargin {
                     shouldApply = true
                     computedConfidence = sigmoidConfidence(marginOverOrig - config.originalValidOverrideThreshold + 0.8)
@@ -264,6 +279,7 @@ public struct CharacterEngine: Sendable {
             let token = tokens[index]
             let stemUTF16Length: Int
             let renderedText: String
+            var restoredApostropheSuffix: String?
 
             switch token.kind {
             case .word:
@@ -272,7 +288,15 @@ public struct CharacterEngine: Sendable {
             case let .apostropheWord(wordStem, apostrophe, suffix):
                 stemUTF16Length = wordStem.utf16.count
                 let finalStem = updatedStems[index] ?? wordStem
-                renderedText = finalStem + String(apostrophe) + suffix
+                let restoredSuffix = TurkishApostropheSuffixRestorer.restoreSuffixIfApplicable(
+                    for: token,
+                    finalStem: finalStem,
+                    englishWordlist: englishWordlist,
+                    dictionary: dictionary
+                )
+                restoredApostropheSuffix = restoredSuffix
+                let finalSuffix = restoredSuffix ?? suffix
+                renderedText = finalStem + String(apostrophe) + finalSuffix
             case .punctuation, .whitespace, .protectedSpan:
                 stemUTF16Length = token.utf16Range.length
                 renderedText = token.text
@@ -281,7 +305,51 @@ public struct CharacterEngine: Sendable {
             let normStemRange = UTF16Range(location: token.utf16Range.location, length: stemUTF16Length)
             let origStemRange = document.normalized.originalUTF16Range(for: normStemRange)
 
-            if let draft = appliedDrafts[index] {
+            if let restoredSuffix = restoredApostropheSuffix,
+               case let .apostropheWord(_, apostrophe, _) = token.kind {
+                let origTokenRange = document.normalized.originalUTF16Range(for: token.utf16Range)
+                let origTokenText: String
+                if document.normalized.wasAlreadyNFC {
+                    origTokenText = token.text
+                } else {
+                    let origNS = document.normalized.original as NSString
+                    let safeLen = min(origTokenRange.length, max(0, origNS.length - origTokenRange.location))
+                    origTokenText = origNS.substring(with: NSRange(location: origTokenRange.location, length: safeLen))
+                }
+                let correctedTokenRange = UTF16Range(
+                    location: correctedUTF16Cursor,
+                    length: renderedText.utf16.count
+                )
+                if let draft = appliedDrafts[index] {
+                    edits.append(
+                        Edit(
+                            origin: draft.origin,
+                            ruleID: draft.ruleID,
+                            bucket: draft.bucket,
+                            confidence: draft.confidence,
+                            original: origTokenText,
+                            replacement: renderedText,
+                            alternatives: draft.alternatives.map { $0 + String(apostrophe) + restoredSuffix },
+                            originalRange: origTokenRange,
+                            correctedRange: correctedTokenRange
+                        )
+                    )
+                } else {
+                    edits.append(
+                        Edit(
+                            origin: .character,
+                            ruleID: "char.bucket1",
+                            bucket: .bucket1,
+                            confidence: 1.0,
+                            original: origTokenText,
+                            replacement: renderedText,
+                            alternatives: [],
+                            originalRange: origTokenRange,
+                            correctedRange: correctedTokenRange
+                        )
+                    )
+                }
+            } else if let draft = appliedDrafts[index] {
                 let correctedStemRange = UTF16Range(
                     location: correctedUTF16Cursor,
                     length: draft.replacementStem.utf16.count
@@ -388,6 +456,98 @@ public struct CharacterEngine: Sendable {
             return CandidateGenerator.isValidTurkishWord(word, dictionary: dictionary)
         }
         return CandidateGenerator.isValidTurkishWord(word, dictionary: dictionary) && !englishWordlist.contains(word)
+    }
+
+    /// Finds the nearest word stem before `index` within the same sentence, skipping numeric spans
+    /// (e.g. `Son 3 gun kaldi` -> sees `Son` across `3`) for language-context classification.
+    private func nearestLanguageNeighbor(
+        before index: Int,
+        in tokens: [Token],
+        updatedStems: [Int: String]
+    ) -> String? {
+        var cursor = index - 1
+        while cursor >= 0 {
+            let tok = tokens[cursor]
+            switch tok.kind {
+            case .whitespace:
+                if tok.text.contains(where: \.isNewline) { return nil }
+                cursor -= 1
+            case .punctuation:
+                if ".!?;:\"".contains(tok.text) { return nil }
+                cursor -= 1
+            case .protectedSpan(.numericOrVersion):
+                cursor -= 1
+            case .word, .apostropheWord:
+                return updatedStems[cursor] ?? tok.stemText
+            case .protectedSpan:
+                return nil
+            }
+        }
+        return nil
+    }
+
+    /// Finds the nearest word stem after `index` within the same sentence, skipping numeric spans.
+    private func nearestLanguageNeighbor(
+        after index: Int,
+        in tokens: [Token],
+        updatedStems: [Int: String]
+    ) -> String? {
+        var cursor = index + 1
+        while cursor < tokens.count {
+            let tok = tokens[cursor]
+            switch tok.kind {
+            case .whitespace:
+                if tok.text.contains(where: \.isNewline) { return nil }
+                cursor += 1
+            case .punctuation:
+                if ".!?;:\"".contains(tok.text) { return nil }
+                cursor += 1
+            case .protectedSpan(.numericOrVersion):
+                cursor += 1
+            case .word, .apostropheWord:
+                return updatedStems[cursor] ?? tok.stemText
+            case .protectedSpan:
+                return nil
+            }
+        }
+        return nil
+    }
+
+    /// Counts unambiguous Turkish vs foreign words in the same sentence around `index` (excluding `index`).
+    private func sentenceLanguageContext(
+        around index: Int,
+        in tokens: [Token],
+        updatedStems: [Int: String]
+    ) -> (turkishCount: Int, foreignCount: Int) {
+        var turkishCount = 0
+        var foreignCount = 0
+
+        func scan(step: Int) {
+            var cursor = index + step
+            while cursor >= 0 && cursor < tokens.count {
+                let tok = tokens[cursor]
+                switch tok.kind {
+                case .whitespace:
+                    if tok.text.contains(where: \.isNewline) { return }
+                case .punctuation:
+                    if ".!?;:".contains(tok.text) { return }
+                case .word, .apostropheWord:
+                    let stem = updatedStems[cursor] ?? tok.stemText
+                    if isTurkishContextWord(stem) {
+                        turkishCount += 1
+                    } else if isForeignContextWord(stem) {
+                        foreignCount += 1
+                    }
+                case .protectedSpan:
+                    break
+                }
+                cursor += step
+            }
+        }
+
+        scan(step: -1)
+        scan(step: 1)
+        return (turkishCount, foreignCount)
     }
 
     private func sigmoidConfidence(_ margin: Double) -> Double {

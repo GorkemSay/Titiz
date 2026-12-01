@@ -160,4 +160,69 @@ struct CharacterEngineTests {
             #expect(corrSlice == edit.replacement)
         }
     }
+
+    @Test("Phase 2 v1.1.0: foreign-phrase guard protects English 'is' while numeric/sentence context rescues Turkish 'gun'")
+    func phase2ForeignAndSentenceContext() {
+        let englishPhrases = [
+            "Server is down.",
+            "This feature is ready.",
+            "System is working."
+        ]
+        for phrase in englishPhrases {
+            let res = Self.engine.correct(phrase, mode: .character)
+            #expect(res.correctedText == phrase)
+            #expect(res.edits.isEmpty)
+        }
+
+        let embeddedEnglish = Self.engine.correct("Bu feature is ready gibi gorunuyor.", mode: .character)
+        #expect(embeddedEnglish.correctedText == "Bu feature is ready gibi görünüyor.")
+
+        let numericContext = Self.engine.correct("Son 3 gun kaldi.", mode: .character)
+        #expect(numericContext.correctedText == "Son 3 gün kaldı.")
+
+        let firstThreeDays = Self.engine.correct("Ilk 3 gun cok yorucuydu.", mode: .character)
+        #expect(firstThreeDays.correctedText == "İlk 3 gün çok yorucuydu.")
+
+        let codeSwitchedTurkish = Self.engine.correct("Sprint gun sonu bitiyor.", mode: .character)
+        #expect(codeSwitchedTurkish.correctedText == "Sprint gün sonu bitiyor.")
+
+        let englishGun = Self.engine.correct("New gun arrived.", mode: .character)
+        #expect(englishGun.correctedText == "New gun arrived.")
+        #expect(englishGun.edits.isEmpty)
+    }
+
+    @Test("Phase 2 v1.1.0: restores Turkish proper-noun apostrophe suffixes while preserving foreign stems")
+    func phase2TurkishApostropheSuffixes() {
+        let turkishCities = Self.engine.correct(
+            "Ankara'yi gezdik ve Marmara'nin kiyisinda yuruduk.",
+            mode: .character
+        )
+        #expect(turkishCities.correctedText == "Ankara'yı gezdik ve Marmara'nın kıyısında yürüdük.")
+
+        let stemAndSuffix = Self.engine.correct(
+            "Aralik'in 18'inde Ataturk'u andik, Eylul'un sonunda donduk.",
+            mode: .character
+        )
+        #expect(stemAndSuffix.correctedText == "Aralık'ın 18'inde Atatürk'ü andık, Eylül'ün sonunda döndük.")
+
+        // Combined mode capitalization + stem + suffix merge produces exact UTF-16 ranges
+        let combined = Self.engine.correct("aralik'in sonunda bulusalim.", mode: .combined)
+        #expect(combined.correctedText == "Aralık'ın sonunda buluşalım.")
+        let origNS = combined.originalText as NSString
+        let corrNS = combined.correctedText as NSString
+        for edit in combined.edits {
+            #expect(origNS.substring(with: NSRange(location: edit.originalRange.location, length: edit.originalRange.length)) == edit.original)
+            #expect(corrNS.substring(with: NSRange(location: edit.correctedRange.location, length: edit.correctedRange.length)) == edit.replacement)
+        }
+
+        // Foreign stems and Tier 0/1 entities must keep their apostrophe suffixes 100% untouched
+        let foreignProtected = "Apple'da Docker'dan GitHub'ta iPhone'u Intel'in Netflix'in MaviKutu'nun API'ye"
+        let foreignRes = Self.engine.correct(
+            foreignProtected,
+            mode: .combined,
+            additionalPersonalTerms: ["MaviKutu"]
+        )
+        #expect(foreignRes.correctedText == foreignProtected)
+        #expect(foreignRes.edits.isEmpty)
+    }
 }

@@ -318,3 +318,15 @@ Target gates (from `SPEC.md` Phase 2):
   - `swift test` — Passed (`exit 0`, **54 / 54 tests** in 10 suites passed in `5.262` seconds; 0 failures).
   - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates (`exit 0`): FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`, Bucket 1 recall `100.00% (70/70)`, overall in-scope recall `99.24% (131/132)`, edit precision `100.00% (131/131)`, Short `p50 = 0.848 ms / p95 = 1.040 ms`, Long `p50 = 8.448 ms / p95 = 9.459 ms`.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.1.0 Phase 2 — Foreign-Context Guard, Sentence Language Signal & Turkish Apostrophe Suffix Restoration
+
+- **Implemented Changes (`CharacterEngine.swift`, `TurkishApostropheSuffixRestorer.swift`, `CharacterEngineTests.swift`):**
+  - Added foreign-phrase guard (`isEmbeddedInForeignContext`) to the `originalIsValid && isEnglishWord` Bucket 2 branch in `CharacterEngine`, preventing English words that also exist in `tr_TR.dic` (`is`, `on`, `son`, `can`) from being corrupted in embedded English phrases (`Server is down.`, `Bu feature is ready gibi gorunuyor.`).
+  - Added numeric-skipping neighbor lookup (`nearestLanguageNeighbor`) and sentence-level Turkish/foreign word count signal (`sentenceLanguageContext`), rescuing Turkish `gun -> gün` across numeric spans (`Son 3 gun kaldi.`, `Ilk 3 gun`) and single borrowed tech terms (`Sprint gun sonu bitiyor.`) while keeping English phrases (`New gun arrived.`) untouched.
+  - Added `TurkishApostropheSuffixRestorer` performing strictly one-way 4-way vowel harmony restoration on apostrophe-inflected confirmed Turkish proper nouns and common stems (`Ankara'yi -> Ankara'yı`, `Aralik'in -> Aralık'ın`, `Ataturk'u -> Atatürk'ü`, `Eylul'un -> Eylül'ün`, `Marmara'nin -> Marmara'nın`) while keeping foreign stems (`Apple'da`, `Docker'dan`, `GitHub'ta`, `iPhone'u`, `Intel'in`, `Netflix'in`), Tier 0, Tier 1, and Tier 3 entities 100% untouched.
+- **Verification Results:**
+  - `swift build` — Passed (`exit 0`, 0 errors, 0 Swift compiler warnings).
+  - `swift test` — Passed (`exit 0`, **56 / 56 tests** in 10 suites passed in `4.591` seconds; 0 failures).
+  - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates (`exit 0`): FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`, Bucket 1 recall `100.00% (70/70)`, overall in-scope recall `99.24% (131/132)`, edit precision `100.00% (131/131)`, Short `p50 = 0.884 ms / p95 = 1.036 ms`, Long `p50 = 8.865 ms / p95 = 9.440 ms`.
+- `SPEC.md` — Verified present and unmodified.
