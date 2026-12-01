@@ -366,3 +366,16 @@ Target gates (from `SPEC.md` Phase 2):
   - `swift test` — Passed (`exit 0`, **59 / 59 tests** in 10 suites passed in `5.421` seconds; 0 failures).
   - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates (`exit 0`): FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`, Bucket 1 recall `100.00% (70/70)`, overall in-scope recall `99.24% (131/132)`, edit precision `100.00% (131/131)`, Short `p50 = 1.001 ms / p95 = 1.161 ms`, Long `p50 = 9.442 ms / p95 = 9.831 ms`.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.1.0 Phase 6 — Version Bump, Packaging & GitHub Release (`v1.1.0`)
+
+- **Version & Performance Polish (`TitizEngine.swift`, `AppUpdater.swift`, `scripts/bundle-app.sh`, `SpellingRuleCatalog.swift`, `MorphologicalCliticSplitter.swift`, `README.md`):**
+  - Bumped `TitizEngine.version` and `AppUpdater` fallback version to `1.1.0`, and `scripts/bundle-app.sh` defaults to `VERSION="1.1.0"`, `BUILD_NUMBER="5"`.
+  - Added fast-path prefix/suffix guards before Hunspell lookups in `SpellingRuleCatalog.productivePrefixFix` and `MorphologicalCliticSplitter.splitIfApplicable`, keeping Release Long `p50` cleanly under `< 10 ms`.
+  - Updated `README.md` with v1.1.0 core improvements, `59/59` test count, and measured Release `TitizEval` metrics.
+- **Verification & Release Artifacts:**
+  - `swift build` — Passed (`exit 0`, 0 errors, 0 Swift compiler warnings).
+  - `swift test` — Passed (`exit 0`, **59 / 59 tests** in 10 suites passed in `5.126` seconds; 0 failures).
+  - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates (`exit 0`, `TitizCore: 1.1.0`): FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`, Bucket 1 recall `100.00% (70/70)`, overall in-scope recall `99.24% (131/132)`, edit precision `100.00% (131/131)`, Short `p50 = 1.023 ms / p95 = 1.220 ms`, Long `p50 = 9.889 ms / p95 = 10.573 ms`.
+  - `./scripts/bundle-app.sh` — Passed (`exit 0`): built `dist/Titiz.app`, `dist/Titiz-1.1.0-macOS.zip` (`20M`, SHA-256: `8fe8dc46338c80b2b547873e858acc2517b90c2d721a1e678f6ba914cf72e96f`), and `dist/Titiz-1.1.0-macOS.dmg` (`24M`, SHA-256: `d86106b680f5983f628d189dc9a4a67726cd0e064e22c71ce85dd22ee9a63792`).
+- `SPEC.md` — Verified present and unmodified.

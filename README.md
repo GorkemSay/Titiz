@@ -48,10 +48,10 @@ Metni baştan yazan veya internete gönderen üretken yapay zeka araçlarının 
    - Yalnızca ASCII harflerden (`c, g, i, o, s, u`) eksik Türkçe karakterleri (`ç, ğ, ı, İ, ö, ş, ü`) **tek yönlü** olarak tamamlar (`yarin disari cikacagim → yarın dışarı çıkacağım`).
    - Metinde zaten bulunan Türkçe karakterleri bozmaz; büyük/küçük harf, noktalama veya sözcük ayırma yapmaz.
 2. **`Yazım`:**
-   - Yüksek güvenli TDK yazım ve noktalama kurallarını uygular: noktalama boşlukları (`? ! , . ; :`; URL, ondalık sayı, saat ve kısaltmalar korunarak), `tr_TR` cümle başı büyük harf, cümle ortası tümcecik bağlamı dahil `mi/mı/mu/mü` soru eki ayrımı (`sence doğrumu yapıyorum? → sence doğru mu yapıyorum?`, iyelik ekleri korunarak) ve kapalı küme kesin TDK düzeltmeleri (`herşey → her şey`, `birşey → bir şey`, `hiçbirşey → hiçbir şey`, `herkez → herkes`, `yanlız → yalnız`, `yalnış → yanlış`, `sağol → sağ ol`, `hoşçakal → hoşça kal`, `ardarda → art arda`).
-   - *v1 Kapsam Sınırı:* Sözdizimsel/anlamsal `de/da`, `ki` ve `kar/kâr` ayrımları yanlış düzeltmeleri sıfırda tutmak için otomatik kapsam dışındadır.
+   - Yüksek güvenli TDK yazım ve noktalama kurallarını uygular: noktalama, ardışık boşluk ve ayraç içi boşlukları (`? ! , . ; :`, `( ek ) → (ek)`; URL, yalın alan/dosya adları `github.com`, `Package.swift`, ondalık sayı, saat, sıra sayıları `19. yüzyıl` ve kısaltmalar korunarak), `tr_TR` cümle başı büyük harf, genişletilmiş `mi/mı/mu/mü` soru eki ayrımı (ince ünlülü alıntı kökler dahil: `normal mi`, `kabul mü`), üretken kök+ek TDK düzeltmeleri (`herşeyi → her şeyi`, `farkettim → fark ettim`, `herkeze → herkese`, `haftasonu → hafta sonu`), 2 kelimelik kesin TDK birleşimleri (`bir kaç → birkaç`, `her hangi → herhangi`, `bir çok → birçok`, `hiç bir → hiçbir`) ve biçimbilimsel olarak kesin `de/da` ile `ki` bağlaç alt kümesi (`olsada → olsa da`, `gördümki → gördüm ki`, `yada → ya da`, `iyiki → iyi ki`, `oysa ki → oysaki`).
+   - *Kapsam Sınırı:* Bağlama bağlı belirsiz `de/da`, `ki` ve `kar/kâr` ayrımları yanlış düzeltmeleri sıfırda tutmak için otomatik kapsam dışındadır.
 3. **`Çift Mod`:**
-   - `Karakter` ve `Yazım` motorlarını bir arada çalıştırır; ek olarak bitişik ASCII soru ekleri ve TDK bileşiklerinde tek adımda ayırma ve karakter onarımı uygular (`ciktimi → çıktı mı`, `kotumu gorunuyor? → kötü mü görünüyor?`, `hersey → her şey`).
+   - `Karakter` ve `Yazım` motorlarını bir arada çalıştırır; bitişik Bucket 2 sözcük zincirlerinde çift yönlü Viterbi çözümlemesi (`uc gun → üç gün`, `ic isleri → iç işleri`), Türkçe özel ad kesme ekleri onarımı (`Ankara'yi → Ankara'yı`, `Aralik'in → Aralık'ın`), uzun eklemeli sözcük onarımı (`karsilastirildiginda → karşılaştırıldığında`) ve bitişik ASCII soru/bağlaç/TDK kalıplarında tek adımda ayırma + karakter onarımı uygular (`ciktimi → çıktı mı`, `kotumu gorunuyor? → kötü mü görünüyor?`, `herseyimiz → her şeyimiz`, `gordumki → gördüm ki`).
 
 ---
 
@@ -65,7 +65,7 @@ Metni baştan yazan veya internete gönderen üretken yapay zeka araçlarının 
 | Özel Ad ve Yabancı Terim Koruması | `>= %99,00` (`Tier 1/2A: %100`) | **`%100,00` (48/48)** |
 | Gerçek Hata Yakalama (`Bucket 1` / Genel) | `>= %92,00` / `>= %75,00` | **`%100,00` (70/70)** / **`%99,24` (131/132)** |
 | Düzeltme Kesinliği (*Edit Precision*) | `>= %95,00` | **`%100,00` (131/131)** |
-| Gecikme `p50 / p95` (273 krk. / 1.926 krk.) | `< 10 ms` / `< 25 ms` (kısa), `< 80 ms` (uzun) | **`0,702 / 0,847 ms`** · **`6,869 / 7,426 ms`** |
+| Gecikme `p50 / p95` (273 krk. / 1.926 krk.) | `< 10 ms` / `< 25 ms` (kısa), `< 80 ms` (uzun) | **`1,023 / 1,220 ms`** · **`9,889 / 10,573 ms`** |
 
 ---
 
@@ -104,7 +104,7 @@ git clone https://github.com/GorkemSay/Titiz.git
 cd Titiz
 
 swift build                                  # Tüm hedefleri derle
-swift test                                   # Birim ve regresyon testlerini çalıştır (52/52)
+swift test                                   # Birim ve regresyon testlerini çalıştır (59/59)
 swift run -c release TitizEval --enforce-gates  # Kalite ve gecikme kapılarını doğrula
 swift run TitizApp                           # Geliştirme modunda menü çubuğu uygulamasını başlat
 ./scripts/bundle-app.sh                      # dist/ altında Titiz.app, .zip ve .dmg paketlerini üret

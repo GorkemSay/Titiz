@@ -54,6 +54,10 @@ public enum MorphologicalCliticSplitter {
         }
 
         let lowered = TurkishLocale.lowercased(nfc)
+        guard lowered.hasSuffix("da") || lowered.hasSuffix("de") || lowered.hasSuffix("ki") else {
+            return nil
+        }
+
         let isAllLower = nfc == lowered
         let isTitleCase = nfc.first?.isUppercase == true && nfc.dropFirst().allSatisfy(\.isLowercase)
         guard isAllLower || isTitleCase else {

@@ -87,7 +87,7 @@ enum AppUpdater {
                 return trimmed
             }
         }
-        return "1.0.0"
+        return "1.1.0"
     }
 
     static var currentVersion: SemanticVersion {

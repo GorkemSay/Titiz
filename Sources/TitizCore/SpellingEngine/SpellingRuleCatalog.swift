@@ -173,6 +173,23 @@ public struct SpellingRuleCatalog: Sendable, Equatable {
         let isAllLower = nfc == lowered
         guard isTitleCase || isAllLower else { return nil }
 
+        // Fast-path: skip Hunspell lookup entirely unless the word starts with a known wrong prefix.
+        let matchingSplit = Self.splitPrefixRules.first { rule in
+            (!rule.asciiOnly || includeASCIIJointVariants)
+                && lowered.hasPrefix(rule.wrongPrefix)
+                && lowered.count > rule.wrongPrefix.count
+        }
+        let matchingSingle = matchingSplit == nil
+            ? Self.singleStemPrefixRules.first { rule in
+                (!rule.asciiOnly || includeASCIIJointVariants)
+                    && lowered.hasPrefix(rule.wrongPrefix)
+                    && lowered.count > rule.wrongPrefix.count
+            }
+            : nil
+        guard matchingSplit != nil || matchingSingle != nil else {
+            return nil
+        }
+
         // Never rewrite a word that Hunspell already accepts as valid Turkish.
         guard !CandidateGenerator.isValidTurkishWord(nfc, dictionary: dictionary) else {
             return nil
