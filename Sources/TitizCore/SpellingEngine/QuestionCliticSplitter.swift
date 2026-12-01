@@ -27,9 +27,20 @@ public enum QuestionCliticSplitter {
             ("miydin", "mıydın", "muydun", "müydün"),
             ("miydik", "mıydık", "muyduk", "müydük"),
             ("miydiniz", "mıydınız", "muydunuz", "müydünüz"),
+            ("miydiler", "mıydılar", "muydular", "müydüler"),
             ("miymiş", "mıymış", "muymuş", "müymüş"),
+            ("miymişim", "mıymışım", "muymuşum", "müymüşüm"),
+            ("miymişsin", "mıymışsın", "muymuşsun", "müymüşsün"),
+            ("miymişiz", "mıymışız", "muymuşuz", "müymüşüz"),
+            ("miymişsiniz", "mıymışsınız", "muymuşsunuz", "müymüşsünüz"),
+            ("miymişler", "mıymışlar", "muymuşlar", "müymüşler"),
             ("miyse", "mıysa", "muysa", "müyse"),
+            ("miysem", "mıysam", "muysam", "müysem"),
+            ("miysen", "mıysan", "muysan", "müysen"),
+            ("miysek", "mıysak", "muysak", "müysek"),
+            ("miyseniz", "mıysanız", "muysanız", "müyseniz"),
             ("midir", "mıdır", "mudur", "müdür"),
+            ("midirler", "mıdırlar", "mudurlar", "müdürler"),
         ]
 
         var all: [CliticTemplate] = []
@@ -63,11 +74,31 @@ public enum QuestionCliticSplitter {
         "kalp": .frontUnrounded,
         "hal": .frontUnrounded,
         "harf": .frontUnrounded,
+        "normal": .frontUnrounded,
+        "iptal": .frontUnrounded,
+        "dijital": .frontUnrounded,
+        "ideal": .frontUnrounded,
+        "final": .frontUnrounded,
+        "global": .frontUnrounded,
+        "sosyal": .frontUnrounded,
+        "ihtimal": .frontUnrounded,
+        "ihlal": .frontUnrounded,
+        "misal": .frontUnrounded,
+        "festival": .frontUnrounded,
+        "terminal": .frontUnrounded,
         "alkol": .frontRounded,
         "kontrol": .frontRounded,
         "sembol": .frontRounded,
         "rol": .frontRounded,
-        "gol": .frontRounded
+        "gol": .frontRounded,
+        "kabul": .frontRounded,
+        "meşgul": .frontRounded,
+        "protokol": .frontRounded,
+        "petrol": .frontRounded,
+        "ampul": .frontRounded,
+        "makul": .frontRounded,
+        "usul": .frontRounded,
+        "mahsul": .frontRounded
     ]
 
     /// Known 1st-person possessive + accusative participle/noun endings that frequently collide with `-mi/-mı` stems.
@@ -109,6 +140,7 @@ public enum QuestionCliticSplitter {
         inSentence sentence: String,
         wordRange: Range<String.Index>,
         questionContext: QuestionContext = .none,
+        previousWord: String? = nil,
         enableJointDeasciify: Bool,
         dictionary: HunspellDictionary,
         gpaScorer: GPAScorer,
@@ -243,7 +275,15 @@ public enum QuestionCliticSplitter {
                 let scored = stemResult.validAlternatives.map { cand -> (candidate: String, uni: Double, score: Double) in
                     let uni = frequencyTable.unigramLog10(cand)
                     let gpa = gpaScorer.agreementScore(candidate: cand, original: rawStem, predictions: stemPredictions)
-                    return (cand, uni, uni + 1.10 * gpa)
+                    let prevPMI = previousWord.map { frequencyTable.pmiBoost(previous: $0, current: cand) } ?? 0.0
+                    let cliticPMI: Double
+                    if let candHarmony = harmonyClass(for: cand) {
+                        let candClitic = cliticForm(for: template, harmony: candHarmony)
+                        cliticPMI = frequencyTable.pmiBoost(previous: cand, current: candClitic)
+                    } else {
+                        cliticPMI = 0.0
+                    }
+                    return (cand, uni, uni + 1.10 * gpa + 1.85 * (prevPMI + cliticPMI))
                 }.sorted { lhs, rhs in
                     if lhs.score != rhs.score { return lhs.score > rhs.score }
                     return lhs.candidate < rhs.candidate

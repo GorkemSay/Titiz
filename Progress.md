@@ -341,3 +341,16 @@ Target gates (from `SPEC.md` Phase 2):
   - `swift test` — Passed (`exit 0`, **57 / 57 tests** in 10 suites passed in `4.170` seconds; 0 failures).
   - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates (`exit 0`): FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`, Bucket 1 recall `100.00% (70/70)`, overall in-scope recall `99.24% (131/132)`, edit precision `100.00% (131/131)`, Short `p50 = 0.877 ms / p95 = 1.087 ms`, Long `p50 = 8.518 ms / p95 = 8.874 ms`.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.1.0 Phase 4 — Productive TDK Prefix Rules, Two-Word Merges & Expanded Question Clitics
+
+- **Implemented Changes (`rules.json`, `SpellingRuleCatalog.swift`, `QuestionCliticSplitter.swift`, `SpellingEngine.swift`, `SpellingAndCombinedTests.swift`):**
+  - Expanded `rules.json` closed TDK lexicon with 48 indisputable entries (`haftasonu -> hafta sonu`, `işbirliği -> iş birliği`, `anasayfa -> ana sayfa`, `altyazı -> alt yazı`, `orjinal -> orijinal`, `süpriz -> sürpriz`, `malesef -> maalesef`, `şöför -> şoför`, `döküman -> doküman`, `insiyatif -> inisiyatif`, `şarz -> şarj`, `hoşgeldin -> hoş geldin`, `sağolasın -> sağ olasın`, etc.) and added `spell.closed_tdk.merge` TDK metadata.
+  - Added `SpellingRuleCatalog.productivePrefixFix` validating inflected TDK rewrites (`herşeyi -> her şeyi`, `birşeyleri -> bir şeyleri`, `farkettim -> fark ettim`, `herkeze -> herkese`, `sağolun -> sağ olun`, `hoşçakalın -> hoşça kalın`, `yanlızlık -> yalnızlık`, `yalnışlıkla -> yanlışlıkla`, `orjinali -> orijinali`, `dökümanlarda -> dokümanlarda`, `herseyimiz -> her şeyimiz`, `farkettigim -> fark ettiğim`) against `HunspellDictionary`.
+  - Added two-word TDK merges in `SpellingEngine` (`bir kaç -> birkaç`, `bir çok -> birçok`, `her hangi -> herhangi`, `hiç bir -> hiçbir`) with exact multi-token UTF-16 `Edit` ranges.
+  - Expanded `QuestionCliticSplitter` with 11 additional conjugated clitic templates (`miydiler`, `miymişim/sin/iz/siniz/ler`, `miysem/sen/sek/seniz`, `midirler`), 20 additional palatal loanword stems (`normal`, `iptal`, `kabul`, `meşgul`, `dijital`, `ideal`, `final`, `protokol`, etc.), and contextual `previousWord` + `(cand, clitic)` PMI scoring in joint stem resolution.
+- **Verification Results:**
+  - `swift build` — Passed (`exit 0`, 0 errors, 0 Swift compiler warnings).
+  - `swift test` — Passed (`exit 0`, **58 / 58 tests** in 10 suites passed in `4.536` seconds; 0 failures).
+  - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates (`exit 0`): FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`, Bucket 1 recall `100.00% (70/70)`, overall in-scope recall `99.24% (131/132)`, edit precision `100.00% (131/131)`, Short `p50 = 0.964 ms / p95 = 1.132 ms`, Long `p50 = 8.982 ms / p95 = 9.701 ms`.
+- `SPEC.md` — Verified present and unmodified.

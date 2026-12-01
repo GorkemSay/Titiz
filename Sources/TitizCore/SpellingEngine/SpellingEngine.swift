@@ -34,14 +34,32 @@ public struct SpellingEngine: Sendable {
         "miydin", "mıydın", "muydun", "müydün",
         "miydik", "mıydık", "muyduk", "müydük",
         "miydiniz", "mıydınız", "muydunuz", "müydünüz",
+        "miydiler", "mıydılar", "muydular", "müydüler",
         "miymiş", "mıymış", "muymuş", "müymüş", "miymis", "muymus",
+        "miymişim", "mıymışım", "muymuşum", "müymüşüm",
+        "miymişsin", "mıymışsın", "muymuşsun", "müymüşsün",
+        "miymişiz", "mıymışız", "muymuşuz", "müymüşüz",
+        "miymişsiniz", "mıymışsınız", "muymuşsunuz", "müymüşsünüz",
+        "miymişler", "mıymışlar", "muymuşlar", "müymüşler",
         "miyse", "mıysa", "muysa", "müyse",
+        "miysem", "mıysam", "muysam", "müysem",
+        "miysen", "mıysan", "muysan", "müysen",
+        "miysek", "mıysak", "muysak", "müysek",
+        "miyseniz", "mıysanız", "muysanız", "müyseniz",
         "midir", "mıdır", "mudur", "müdür",
+        "midirler", "mıdırlar", "mudurlar", "müdürler",
         "ne", "nasıl", "nasil", "neden", "niye", "niçin", "nicin",
         "kim", "kimi", "kime", "kimde", "kimden", "kimin",
         "nerede", "nereye", "nereden", "nere",
         "hangi", "hangisi",
         "kaç", "kac", "kaçıncı", "kacinci", "kaça", "kaca"
+    ]
+
+    private static let twoWordTDKMerges: [String: String] = [
+        "bir kaç": "birkaç",
+        "bir çok": "birçok",
+        "her hangi": "herhangi",
+        "hiç bir": "hiçbir"
     ]
 
     private let dictionary: HunspellDictionary
@@ -77,8 +95,48 @@ public struct SpellingEngine: Sendable {
         let spacingPlan = PunctuationSpacer.planSpacing(in: tokens)
 
         var wordReplacements: [Int: (replacement: String, ruleID: String, confidence: Double)] = [:]
+        var twoWordMerges: [Int: (replacement: String, ruleID: String)] = [:]
+        var consumedByMerge: Set<Int> = []
+
+        // Pre-pass: Detect indisputable two-word TDK merges (`bir kaç -> birkaç`, `her hangi -> herhangi`, etc.).
+        if tokens.count >= 3 {
+            var idx = 0
+            while idx + 2 < tokens.count {
+                let t0 = tokens[idx]
+                let t1 = tokens[idx + 1]
+                let t2 = tokens[idx + 2]
+
+                if t0.kind == .word, !t0.isProtected,
+                   t1.kind == .whitespace, !t1.text.contains(where: \.isNewline),
+                   t2.kind == .word, !t2.isProtected {
+                    let unc0 = priorCharacterEdits[idx]?.bucket == .bucket2 && (priorCharacterEdits[idx]?.confidence ?? 1.0) < 0.90
+                    let unc2 = priorCharacterEdits[idx + 2]?.bucket == .bucket2 && (priorCharacterEdits[idx + 2]?.confidence ?? 1.0) < 0.90
+                    if !unc0 && !unc2 {
+                        let w1Lower = TurkishLocale.lowercased(t0.text)
+                        let w2Lower = TurkishLocale.lowercased(t2.text)
+                        let w1IsLowerOrTitle = t0.text == w1Lower
+                            || (t0.text.first?.isUppercase == true && t0.text.dropFirst().allSatisfy(\.isLowercase))
+                        let w2IsAllLower = t2.text == w2Lower
+                        if w1IsLowerOrTitle, w2IsAllLower,
+                           let mergedBase = Self.twoWordTDKMerges["\(w1Lower) \(w2Lower)"] {
+                            let isTitle = t0.text.first?.isUppercase == true
+                            let cased = isTitle ? TurkishLocale.capitalizedFirstCharacter(mergedBase) : mergedBase
+                            let rendered = applySentenceStartIfNeeded(cased, at: idx, in: tokens)
+                            twoWordMerges[idx] = (rendered, "spell.closed_tdk.merge")
+                            consumedByMerge.insert(idx)
+                            consumedByMerge.insert(idx + 1)
+                            consumedByMerge.insert(idx + 2)
+                            idx += 3
+                            continue
+                        }
+                    }
+                }
+                idx += 1
+            }
+        }
 
         for index in tokens.indices {
+            if consumedByMerge.contains(index) { continue }
             let token = tokens[index]
             guard !token.isProtected else { continue }
 
@@ -102,12 +160,28 @@ public struct SpellingEngine: Sendable {
                         continue
                     }
 
+                    if let productiveFix = ruleCatalog.productivePrefixFix(
+                        for: token.text,
+                        includeASCIIJointVariants: enableJointDeasciify,
+                        dictionary: dictionary
+                    ) {
+                        let rendered = applySentenceStartIfNeeded(
+                            productiveFix.replacement,
+                            at: index,
+                            in: tokens
+                        )
+                        wordReplacements[index] = (rendered, productiveFix.ruleID, 0.98)
+                        continue
+                    }
+
                     let qContext = questionContext(at: index, in: tokens)
+                    let prevWord = previousWordText(before: index, in: tokens)
                     if let cliticSplit = QuestionCliticSplitter.splitIfApplicable(
                         word: token.text,
                         inSentence: normalizedText,
                         wordRange: token.range,
                         questionContext: qContext,
+                        previousWord: prevWord,
                         enableJointDeasciify: enableJointDeasciify,
                         dictionary: dictionary,
                         gpaScorer: gpaScorer,
@@ -137,6 +211,7 @@ public struct SpellingEngine: Sendable {
                             inSentence: revertedSentence,
                             wordRange: revertedRange,
                             questionContext: qContext,
+                            previousWord: prevWord,
                             enableJointDeasciify: true,
                             dictionary: dictionary,
                             gpaScorer: gpaScorer,
@@ -190,6 +265,38 @@ public struct SpellingEngine: Sendable {
 
         var index = 0
         while index < tokens.count {
+            if let merge = twoWordMerges[index], index + 2 < tokens.count {
+                let t0 = tokens[index]
+                let t1 = tokens[index + 1]
+                let t2 = tokens[index + 2]
+                let origSpan = UTF16Range(
+                    location: t0.utf16Range.location,
+                    length: t0.utf16Range.length + t1.utf16Range.length + t2.utf16Range.length
+                )
+                let origRange = document.normalized.originalUTF16Range(for: origSpan)
+                let correctedRange = UTF16Range(
+                    location: correctedUTF16Cursor,
+                    length: merge.replacement.utf16.count
+                )
+                edits.append(
+                    Edit(
+                        origin: .spelling,
+                        ruleID: merge.ruleID,
+                        bucket: nil,
+                        confidence: 0.99,
+                        original: t0.text + t1.text + t2.text,
+                        replacement: merge.replacement,
+                        alternatives: [],
+                        originalRange: origRange,
+                        correctedRange: correctedRange
+                    )
+                )
+                correctedText.append(merge.replacement)
+                correctedUTF16Cursor += merge.replacement.utf16.count
+                index += 3
+                continue
+            }
+
             // Merge `dropLeadingWhitespace` on punctuation cleanly with the whitespace + punctuation tokens.
             if index + 1 < tokens.count,
                tokens[index].kind == .whitespace,
@@ -543,5 +650,25 @@ public struct SpellingEngine: Sendable {
             return replacement
         }
         return TurkishLocale.capitalizedFirstCharacter(replacement)
+    }
+
+    private func previousWordText(before index: Int, in tokens: [Token]) -> String? {
+        var cursor = index - 1
+        while cursor >= 0 {
+            let tok = tokens[cursor]
+            switch tok.kind {
+            case .whitespace:
+                if tok.text.contains(where: \.isNewline) { return nil }
+                cursor -= 1
+            case .punctuation:
+                if ".!?;:\"".contains(tok.text) { return nil }
+                cursor -= 1
+            case .word, .apostropheWord:
+                return tok.stemText
+            case .protectedSpan:
+                return nil
+            }
+        }
+        return nil
     }
 }

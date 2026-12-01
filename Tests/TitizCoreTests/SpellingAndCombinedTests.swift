@@ -19,6 +19,7 @@ struct SpellingAndCombinedTests {
             "spell.joint.question_clitic",
             "spell.closed_tdk.lexicon",
             "spell.joint.closed_tdk",
+            "spell.closed_tdk.merge",
             "char.bucket1",
             "char.bucket2"
         ]
@@ -307,6 +308,61 @@ struct SpellingAndCombinedTests {
         let indentedRes = Self.engine.correct(indented, mode: .spelling)
         #expect(indentedRes.correctedText == "    İlk satır.\n    İkinci satır.")
         verifyEditRanges(indentedRes)
+    }
+
+    @Test("Phase 4 v1.1.0: productive TDK prefixes, two-word merges, and expanded question clitics")
+    func phase4ProductiveTDKMergesAndClitics() {
+        let productiveSpelling: [(String, String)] = [
+            (
+                "Bence herşeyi ve birşeyleri konuştuk, herkeze haber verdim.",
+                "Bence her şeyi ve bir şeyleri konuştuk, herkese haber verdim."
+            ),
+            (
+                "Hemen farkettim, sağolun ve hoşçakalın.",
+                "Hemen fark ettim, sağ olun ve hoşça kalın."
+            ),
+            (
+                "Yanlızlık zor ama yalnışlıkla oldu, orjinali dökümanlarda var.",
+                "Yalnızlık zor ama yanlışlıkla oldu, orijinali dokümanlarda var."
+            ),
+            (
+                "Haftasonu işbirliği yapıp anasayfa ve altyazı işlerini bitirdik, malesef süpriz oldu.",
+                "Hafta sonu iş birliği yapıp ana sayfa ve alt yazı işlerini bitirdik, maalesef sürpriz oldu."
+            ),
+            (
+                "Her hangi bir sorun yok, bir kaç kişi ve bir çok belge geldi ama hiç bir hata çıkmadı.",
+                "Herhangi bir sorun yok, birkaç kişi ve birçok belge geldi ama hiçbir hata çıkmadı."
+            )
+        ]
+        for (input, expected) in productiveSpelling {
+            let res = Self.engine.correct(input, mode: .spelling)
+            #expect(res.correctedText == expected, "Input '\(input)' -> '\(res.correctedText)'")
+            verifyEditRanges(res)
+        }
+
+        let productiveCombined: [(String, String)] = [
+            (
+                "herseyimiz hazir, hemen farkettigim icin sagolasin.",
+                "Her şeyimiz hazır, hemen fark ettiğim için sağ olasın."
+            ),
+            (
+                "bir cok kisi geldi ama hic bir sorun cikmadi.",
+                "Birçok kişi geldi ama hiçbir sorun çıkmadı."
+            ),
+            (
+                "Normalmi, iptalmi, kabulmu, mesgulmu?",
+                "Normal mi, iptal mi, kabul mü, meşgul mü?"
+            ),
+            (
+                "Hazırmıydılar? Biliyormuymuşsun? Doğrumudur? Hazırmıymışlar?",
+                "Hazır mıydılar? Biliyor muymuşsun? Doğru mudur? Hazır mıymışlar?"
+            )
+        ]
+        for (input, expected) in productiveCombined {
+            let res = Self.engine.correct(input, mode: .combined)
+            #expect(res.correctedText == expected, "Input '\(input)' -> '\(res.correctedText)'")
+            verifyEditRanges(res)
+        }
     }
 
     private func verifyEditRanges(_ result: CorrectionResult) {
