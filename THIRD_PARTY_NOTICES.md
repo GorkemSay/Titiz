@@ -14,7 +14,7 @@ Titiz bundles and incorporates open-source software, linguistic dictionaries, de
 | Turkish Hunspell dictionary & affix rules (`tr_TR.dic`, `tr_TR.aff`) | `Sources/TitizCore/Resources/` | `https://github.com/tdd-ai/hunspell-tr` | `main` (`7302eca5f3652fe7ae3d3ec06c44697c97342b4e`, 2023-12-30) | MPL-2.0 | Integrated — Phase 1 |
 | Turkish Deasciifier GPA decision-list algorithm & pattern table (`gpa_patterns.json`) | `Sources/TitizCore/CharacterEngine/` & `Resources/` | `https://github.com/denizyuret/deasciify` | `master` (`9d44765ed722c597e631824bba423bd5de17559a`, 2016-01-14) | MIT | Integrated — Phase 3 |
 | Bundled English common & technical wordlist (`en_common_tech.txt`) | `Sources/TitizCore/Resources/` | `jeremy-rifkin/Wordlist` + Leipzig `eng_news_2020_100K` | `df67e6e28bc9c8771816846a962500ec20fa5cfd` (2020-11-10) + `eng_news_2020_100K` | MIT & CC BY 4.0 | Integrated — Phase 3 |
-| Turkish unigram & quantized bigram frequency tables (`tr_freq.bin`) | `Sources/TitizCore/Resources/` | Leipzig Corpora Collection (`tur_wikipedia_2021_300K`, `tur_news_2020_300K`) | `2021_300K` & `2020_300K` | CC BY 4.0 | Integrated — Phase 3 |
+| Turkish unigram & quantized bigram frequency tables (`tr_freq.bin`) | `Sources/TitizCore/Resources/` | Leipzig Corpora Collection (`tur_wikipedia_2021_1M`, `tur_news_2020/2022/2023/2024_1M`, `tur_mixed_2014_1M`) + Tatoeba (`tur_sentences.tsv.bz2`) | `2014–2024 1M` & Tatoeba `2026-12-02` | CC BY 4.0 & CC BY 2.0 FR | Integrated — v1.2.0 |
 | Collision-filtered entity bundles (`Tier2A`, `Tier2B`, `Tier3`) | `Sources/TitizCore/Resources/` | Wikidata Query Service (`https://query.wikidata.org/sparql`) + `scripts/build-wikidata-entities.py` | Generated 2026-11-20 (`tier2a_entities.txt`: 1,078; `tier2b_entities.txt`: 748; `tier3_entities.txt`: 1,967) | CC0 1.0 | Integrated — Phase 4 |
 
 ---
@@ -139,13 +139,24 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ### 5. Turkish Unigram & Quantized Bigram Frequency Tables
-- **Status:** Integrated (Phase 3).
-- **Upstream Sources:** Leipzig Corpora Collection (Wortschatz Leipzig, Leipzig University):
-  - `tur_wikipedia_2021_300K` (`https://downloads.wortschatz-leipzig.de/corpora/tur_wikipedia_2021_300K.tar.gz`)
-  - `tur_news_2020_300K` (`https://downloads.wortschatz-leipzig.de/corpora/tur_news_2020_300K.tar.gz`)
-- **Embedded Files:** `Sources/TitizCore/Resources/tr_freq.bin` and `Sources/TitizCore/Resources/tr_freq_meta.json` (generated via `scripts/build-frequency-tables.py`).
-- **License:** Creative Commons Attribution 4.0 International (`CC BY 4.0`, `https://creativecommons.org/licenses/by/4.0/`).
-- **Citation:** Dirk Goldhahn, Thomas Eckart, and Uwe Quasthoff. "Building Large Monolingual Dictionaries at the Leipzig Corpora Collection: From 100 to 200 Languages." *Proceedings of the Eighth International Conference on Language Resources and Evaluation (LREC'12)*, pp. 759–765, 2012.
+- **Status:** Integrated (rebuilt in v1.2.0 — 6,623,496 cleaned sentences, 84,783,682 tokens; `250,000` unigrams, `900,000` bigrams, `9.87 MiB`).
+- **Upstream Sources:**
+  - Leipzig Corpora Collection (Wortschatz Leipzig, Leipzig University — `CC BY 4.0`):
+    - `tur_wikipedia_2021_1M` (`https://downloads.wortschatz-leipzig.de/corpora/tur_wikipedia_2021_1M.tar.gz`)
+    - `tur_news_2020_1M` (`https://downloads.wortschatz-leipzig.de/corpora/tur_news_2020_1M.tar.gz`)
+    - `tur_news_2022_1M` (`https://downloads.wortschatz-leipzig.de/corpora/tur_news_2022_1M.tar.gz`)
+    - `tur_news_2023_1M` (`https://downloads.wortschatz-leipzig.de/corpora/tur_news_2023_1M.tar.gz`)
+    - `tur_news_2024_1M` (`https://downloads.wortschatz-leipzig.de/corpora/tur_news_2024_1M.tar.gz`)
+    - `tur_mixed_2014_1M` (`https://downloads.wortschatz-leipzig.de/corpora/tur_mixed_2014_1M.tar.gz`)
+  - Tatoeba Turkish Sentences (`CC BY 2.0 FR`):
+    - `tur_sentences.tsv.bz2` (`https://downloads.tatoeba.org/exports/per_language/tur/tur_sentences.tsv.bz2`)
+- **Embedded Files:** `Sources/TitizCore/Resources/tr_freq.bin` and `Sources/TitizCore/Resources/tr_freq_meta.json` (generated via `scripts/fetch-corpora.sh` and `scripts/build-frequency-tables.py`).
+- **Licenses:**
+  - Creative Commons Attribution 4.0 International (`CC BY 4.0`, `https://creativecommons.org/licenses/by/4.0/`).
+  - Creative Commons Attribution 2.0 France (`CC BY 2.0 FR`, `https://creativecommons.org/licenses/by/2.0/fr/`).
+- **Citations:**
+  - Dirk Goldhahn, Thomas Eckart, and Uwe Quasthoff. "Building Large Monolingual Dictionaries at the Leipzig Corpora Collection: From 100 to 200 Languages." *Proceedings of the Eighth International Conference on Language Resources and Evaluation (LREC'12)*, pp. 759–765, 2012.
+  - Tatoeba Project (`https://tatoeba.org/`), community-contributed Turkish sentences.
 
 ### 6. Wikidata Entity Bundles (`Tier2A`, `Tier2B`, `Tier3`)
 - **Status:** Integrated (Phase 4).

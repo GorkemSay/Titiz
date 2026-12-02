@@ -407,3 +407,15 @@ Target gates (from `SPEC.md` Phase 2):
     - Bucket 1 recall `100.00% (70/70)`, **overall in-scope recall `100.00% (132/132)`** (up from `99.24%`), edit precision `100.00% (132/132)`, exact match **60/60 (100.00%)** across all 3 modes.
     - Latency: Short `p50 = 0.796 ms / p95 = 1.056 ms` [PASS], Long `p50 = 8.860 ms / p95 = 9.175 ms` [PASS].
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.0 Final Release — Documentation, Packaging & GitHub Release (`v1.2.0`)
+
+- **Release Prep (`TitizEngine.swift`, `AppUpdater.swift`, `scripts/bundle-app.sh`, `THIRD_PARTY_NOTICES.md`, `README.md`):**
+  - Bumped `TitizEngine.version` and `AppUpdater` fallback to `1.2.0`, and `scripts/bundle-app.sh` to `VERSION="1.2.0"`, `BUILD_NUMBER="6"`.
+  - Updated `THIRD_PARTY_NOTICES.md` with all 7 open-licensed corpora (Leipzig `1M` CC BY 4.0 + Tatoeba CC BY 2.0 FR).
+  - Updated `README.md` with exact v1.2.0 `100.00%` `TitizEval` metrics and the `v1.1.0 -> v1.2.0` leap comparison table.
+- **Verification & Packaged Artifacts:**
+  - `swift test` — Passed (`exit 0`, **59 / 59 tests** in 10 suites passed in `5.574` seconds; 0 failures).
+  - `swift run -c release TitizEval --enforce-gates` (`TitizCore: 1.2.0`) — Passed ALL gates (`exit 0`): FP `0.00% (0/340)`, Clean FP `0.00% (0/123)`, Retention `100.00% (48/48)`, Bucket 1 Recall `100.00% (70/70)`, Overall Recall `100.00% (132/132)`, Edit Precision `100.00% (132/132)`, Exact Match `60/60 (100.00%)`, Short `p50 = 0.772 ms / p95 = 0.929 ms`, Long `p50 = 8.487 ms / p95 = 9.228 ms`.
+  - `./scripts/bundle-app.sh` — Passed (`exit 0`): built `dist/Titiz.app`, `dist/Titiz-1.2.0-macOS.zip` (`25M`, SHA-256: `dcaaa88d80a70f93bf663f1e77ba2c52762c6acba9e6f2eb177f55b2814615dc`), and `dist/Titiz-1.2.0-macOS.dmg` (`29M`, SHA-256: `c39e2b31d765ee055611b7e9317a6285b545cb00721aaf5767a554d78884bc2a`).
+- `SPEC.md` — Verified present and unmodified.
