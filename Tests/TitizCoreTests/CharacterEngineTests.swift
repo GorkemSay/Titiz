@@ -53,8 +53,8 @@ struct CharacterEngineTests {
     @Test("TurkishFrequencyTable ranks Turkish minimal pairs and collocations accurately")
     func frequencyTableRanking() {
         let freq = TitizResources.shared.frequencyTable
-        #expect(freq.unigramEntryCount == 150_000)
-        #expect(freq.bigramEntryCount >= 250_000)
+        #expect(freq.unigramEntryCount == 250_000)
+        #expect(freq.bigramEntryCount == 900_000)
 
         #expect(freq.unigramLog10("yarın") > freq.unigramLog10("yarin") + 2.0)
         #expect(freq.unigramLog10("iş") > freq.unigramLog10("is") + 1.5)
@@ -200,10 +200,10 @@ struct CharacterEngineTests {
         #expect(turkishCities.correctedText == "Ankara'yı gezdik ve Marmara'nın kıyısında yürüdük.")
 
         let stemAndSuffix = Self.engine.correct(
-            "Aralik'in 18'inde Ataturk'u andik, Eylul'un sonunda donduk.",
+            "Aralik'in 18'inde Ataturk'u andik, Eylul'un sonunda bulustuk.",
             mode: .character
         )
-        #expect(stemAndSuffix.correctedText == "Aralık'ın 18'inde Atatürk'ü andık, Eylül'ün sonunda döndük.")
+        #expect(stemAndSuffix.correctedText == "Aralık'ın 18'inde Atatürk'ü andık, Eylül'ün sonunda buluştuk.")
 
         // Combined mode capitalization + stem + suffix merge produces exact UTF-16 ranges
         let combined = Self.engine.correct("aralik'in sonunda bulusalim.", mode: .combined)

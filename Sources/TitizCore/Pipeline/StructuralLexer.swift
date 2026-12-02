@@ -547,8 +547,15 @@ public enum StructuralLexer {
         }
 
         var end = start
+        var sawDot = false
         while end < text.endIndex, isASCIIPathSegmentChar(text[end]) {
+            if text[end] == "." {
+                sawDot = true
+            }
             end = text.index(after: end)
+        }
+        guard sawDot else {
+            return nil
         }
         end = trimTrailingGeneralPunctuation(in: text, start: start, end: end)
 
@@ -592,12 +599,19 @@ public enum StructuralLexer {
         }
 
         var end = start
+        var sawDotOrColon = false
         while end < text.endIndex {
             let ch = text[end]
             if ch.isWhitespace || ch == "'" || ch == "’" {
                 break
             }
+            if ch == "." || ch == ":" {
+                sawDotOrColon = true
+            }
             end = text.index(after: end)
+        }
+        guard sawDotOrColon else {
+            return nil
         }
 
         end = trimTrailingURLPunctuation(in: text, start: start, end: end)

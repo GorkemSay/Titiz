@@ -390,3 +390,20 @@ Target gates (from `SPEC.md` Phase 2):
   - `bash -n scripts/fetch-corpora.sh` — Passed (`exit 0`).
   - `python3 -m py_compile scripts/build-frequency-tables.py` — Passed (`exit 0`).
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.0 Phase 2 — Rebuild `tr_freq.bin` (6.62M Clean Sentences / 84.78M Tokens) & Hot-Path Optimizations
+
+- **Corpus & Frequency Table Rebuild (`scripts/build-frequency-tables.py`, `Sources/TitizCore/Resources/tr_freq.bin`, `tr_freq_meta.json`):**
+  - Downloaded all 7 verified open-licensed corpora (`~1.2 GB`, CC BY 4.0 + CC BY 2.0 FR) and processed **6,623,496 kept sentences** (**126,974** ASCII-corrupted/low-diacritic sentences filtered out) totaling **84,783,682 clean Turkish tokens** (`10.5×` previous 8.06M-token baseline) with balanced domain weights (`news: 0.45`, `mixed: 0.23`, `wikipedia: 0.22`, `tatoeba: 0.10`) and `SMOOTHING_ALPHA = 0.5, SMOOTHING_VOCAB = 100.0`.
+  - Generated `tr_freq.bin`: **`250,000` unigrams + `900,000` bigrams (`9.87 MiB`, `TZFQ` v1 compatible)**.
+  - Verified zero ASCII-typo inflation (`yarın: -3.635` vs `yarin: -8.2`; `iş: -3.114` vs `is: -5.227`; `akşam: -3.608` vs `aksam: -6.133`) and strong conversational/Viterbi/clitic bigrams (`işim|var: -0.5176`, `güzel|ise: -3.6235`, `üç|gün: -1.4118`, `on|üç: -1.3176`, `doğru|mu: -1.7412`, `kötü|mü: -2.2118`).
+- **Calibration & Zero-Behavior-Change Hot-Path Optimizations (`CharacterEngine.swift`, `QuestionCliticSplitter.swift`, `StructuralLexer.swift`, `TurkishLocale.swift`):**
+  - Calibrated `CharacterEngineConfiguration.default.bigramWeight` (`1.85 -> 2.45`), `QuestionCliticSplitter` ghost-stem rarity threshold (`-7.5 -> -6.2`) and `cliticPMI` tie-breaker weight (`0.35`).
+  - Added lazy `GPAScorer.predictions` evaluation (skipping GPA for Bucket 0/1 `mutableCount <= 7` tokens), lazy `isEnglishWord` language-context evaluation, ASCII all-lowercase fast-path in `TurkishLocale.lowercased`, `QuestionCliticSplitter` template fast-path, and `sawDot`/`sawColon` fast-paths in `StructuralLexer`.
+- **Verification Results:**
+  - `swift test` — Passed (`exit 0`, **59 / 59 tests** in 10 suites passed in `7.878` seconds; 0 failures).
+  - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates with **100.00% across EVERY quality metric** (`exit 0`):
+    - FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`.
+    - Bucket 1 recall `100.00% (70/70)`, **overall in-scope recall `100.00% (132/132)`** (up from `99.24%`), edit precision `100.00% (132/132)`, exact match **60/60 (100.00%)** across all 3 modes.
+    - Latency: Short `p50 = 0.796 ms / p95 = 1.056 ms` [PASS], Long `p50 = 8.860 ms / p95 = 9.175 ms` [PASS].
+- `SPEC.md` — Verified present and unmodified.

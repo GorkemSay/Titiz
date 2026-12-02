@@ -14,7 +14,7 @@ public struct CharacterEngineConfiguration: Sendable, Equatable {
     public let englishCollisionMinUnigramLog10: Double
 
     public static let `default` = CharacterEngineConfiguration(
-        bigramWeight: 1.85,
+        bigramWeight: 2.45,
         gpaWeight: 1.10,
         originalValidOverrideThreshold: 2.00,
         runnerUpMargin: 0.45,
@@ -110,17 +110,32 @@ public struct CharacterEngine: Sendable {
                 continue
             }
 
-            let stemEnd = normalizedText.index(token.range.lowerBound, offsetBy: stem.count)
-            let stemRange = token.range.lowerBound..<stemEnd
-            let predictions = gpaScorer.predictions(for: stem, inSentence: normalizedText, wordRange: stemRange)
+            var computedPredictions: [GPACharPrediction]?
+            func loadPredictions() -> [GPACharPrediction] {
+                if let existing = computedPredictions {
+                    return existing
+                }
+                let stemEnd = normalizedText.index(token.range.lowerBound, offsetBy: stem.count)
+                let stemRange = token.range.lowerBound..<stemEnd
+                let preds = gpaScorer.predictions(for: stem, inSentence: normalizedText, wordRange: stemRange)
+                computedPredictions = preds
+                return preds
+            }
 
             let genResult: CandidateGenerationResult
             if let cached = intraDocCache[stem] {
                 genResult = cached
             } else {
+                let stemChars = Array(stem)
+                guard stemChars.count >= 2 else { continue }
+                let mutableCount = CandidateGenerator.mutablePositions(in: stemChars).count
+                guard mutableCount > 0 else { continue }
+
+                // Only compute GPA predictions eagerly when `mutableCount > 7` (needed for bounded beam search).
+                let gpaForGen = mutableCount > 7 ? loadPredictions() : []
                 let computed = CandidateGenerator.generate(
                     for: stem,
-                    gpaPredictions: predictions,
+                    gpaPredictions: gpaForGen,
                     dictionary: dictionary
                 )
                 if computed.mutableCount <= 7 {
@@ -159,7 +174,7 @@ public struct CharacterEngine: Sendable {
                         tokenIndex: index,
                         stem: stem,
                         result: genResult,
-                        predictions: predictions
+                        predictions: loadPredictions()
                     )
                 )
             }
@@ -212,40 +227,49 @@ public struct CharacterEngine: Sendable {
             var shouldApply = false
             var computedConfidence = 0.0
 
-            let prevLangWord = nearestLanguageNeighbor(before: tokenIdx, in: tokens, updatedStems: updatedStems)
-            let nextLangWord = nearestLanguageNeighbor(after: tokenIdx, in: tokens, updatedStems: updatedStems)
-            let prevIsForeign = isForeignContextWord(prevLangWord)
-            let nextIsForeign = isForeignContextWord(nextLangWord)
-            let prevIsTurkish = isTurkishContextWord(prevLangWord)
-            let nextIsTurkish = isTurkishContextWord(nextLangWord)
-            let sentLang = sentenceLanguageContext(around: tokenIdx, in: tokens, updatedStems: updatedStems)
+            if isEnglishWord {
+                let prevLangWord = nearestLanguageNeighbor(before: tokenIdx, in: tokens, updatedStems: updatedStems)
+                let nextLangWord = nearestLanguageNeighbor(after: tokenIdx, in: tokens, updatedStems: updatedStems)
+                let prevIsForeign = isForeignContextWord(prevLangWord)
+                let nextIsForeign = isForeignContextWord(nextLangWord)
+                let prevIsTurkish = isTurkishContextWord(prevLangWord)
+                let nextIsTurkish = isTurkishContextWord(nextLangWord)
+                let sentLang = sentenceLanguageContext(around: tokenIdx, in: tokens, updatedStems: updatedStems)
 
-            let isEmbeddedInForeignContext =
-                (prevIsForeign && !nextIsTurkish)
-                || (nextIsForeign && !prevIsTurkish)
-                || (sentLang.foreignCount > sentLang.turkishCount)
+                let isEmbeddedInForeignContext =
+                    (prevIsForeign && !nextIsTurkish)
+                    || (nextIsForeign && !prevIsTurkish)
+                    || (sentLang.foreignCount > sentLang.turkishCount)
 
-            if isEnglishWord && !item.result.originalIsValid {
-                let hasTurkishContext =
-                    prevIsTurkish || nextIsTurkish || (sentLang.turkishCount >= 1 && sentLang.foreignCount == 0)
-                let bestUni = frequencyTable.unigramLog10(bestAlt.candidate)
+                if !item.result.originalIsValid {
+                    let hasTurkishContext =
+                        prevIsTurkish || nextIsTurkish || (sentLang.turkishCount >= 1 && sentLang.foreignCount == 0)
+                    let bestUni = frequencyTable.unigramLog10(bestAlt.candidate)
 
-                if !isEmbeddedInForeignContext && hasTurkishContext {
-                    let marginOverRunnerUp = bestAlt.score - secondScore
+                    if !isEmbeddedInForeignContext && hasTurkishContext {
+                        let marginOverRunnerUp = bestAlt.score - secondScore
+                        let marginOverOrig = bestAlt.score - origScore
+                        if marginOverOrig >= config.englishCollisionMargin,
+                           marginOverRunnerUp >= config.runnerUpMargin,
+                           bestUni >= config.englishCollisionMinUnigramLog10 {
+                            shouldApply = true
+                            computedConfidence = sigmoidConfidence(marginOverOrig - config.englishCollisionMargin + 1.0)
+                        }
+                    }
+                } else {
                     let marginOverOrig = bestAlt.score - origScore
-                    if marginOverOrig >= config.englishCollisionMargin,
-                       marginOverRunnerUp >= config.runnerUpMargin,
-                       bestUni >= config.englishCollisionMinUnigramLog10 {
+                    let marginOverRunnerUp = bestAlt.score - secondScore
+                    if !isEmbeddedInForeignContext,
+                       marginOverOrig >= config.originalValidOverrideThreshold,
+                       marginOverRunnerUp >= config.runnerUpMargin {
                         shouldApply = true
-                        computedConfidence = sigmoidConfidence(marginOverOrig - config.englishCollisionMargin + 1.0)
+                        computedConfidence = sigmoidConfidence(marginOverOrig - config.originalValidOverrideThreshold + 0.8)
                     }
                 }
             } else if item.result.originalIsValid {
-                let blockedByForeignContext = isEnglishWord && isEmbeddedInForeignContext
                 let marginOverOrig = bestAlt.score - origScore
                 let marginOverRunnerUp = bestAlt.score - secondScore
-                if !blockedByForeignContext,
-                   marginOverOrig >= config.originalValidOverrideThreshold,
+                if marginOverOrig >= config.originalValidOverrideThreshold,
                    marginOverRunnerUp >= config.runnerUpMargin {
                     shouldApply = true
                     computedConfidence = sigmoidConfidence(marginOverOrig - config.originalValidOverrideThreshold + 0.8)

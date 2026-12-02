@@ -143,11 +143,15 @@ struct SpellingAndCombinedTests {
             verifyEditRanges(result)
         }
 
-        // Combined punctuation + Bucket 2 conservative preservation (`isim` valid; suggests `işim`)
+        // Combined punctuation + Bucket 2 collocation (`cok isim var` -> `çok işim var` with v1.2.0 85M-token table)
         let punctBucket2 = Self.engine.correct("Yarin erken kalkacagim,cunku cok isim var .", mode: .combined)
-        #expect(punctBucket2.correctedText == "Yarın erken kalkacağım, çünkü çok isim var.")
-        #expect(punctBucket2.ambiguousSuggestions.contains { $0.original == "isim" && $0.candidates.contains("işim") })
+        #expect(punctBucket2.correctedText == "Yarın erken kalkacağım, çünkü çok işim var.")
         verifyEditRanges(punctBucket2)
+
+        // Genuinely ambiguous Bucket 2 minimal pair must still preserve original conservatively
+        let ambiguousName = Self.engine.correct("Yeni bir isim bulduk.", mode: .combined)
+        #expect(ambiguousName.correctedText == "Yeni bir isim bulduk.")
+        #expect(ambiguousName.ambiguousSuggestions.contains { $0.original == "isim" && $0.candidates.contains("işim") })
 
         // Unsplit ASCII words whose whole diacritic restoration is valid must NOT be split as question clitics
         let wholeWords = Self.engine.correct("uretimi ve cozumu ile bolumu gelistirdik.", mode: .combined)

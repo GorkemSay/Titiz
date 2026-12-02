@@ -10,6 +10,9 @@ public enum TurkishLocale {
 
     /// Lowercases text using `tr_TR` locale rules (`İ → i`, `I → ı`) and guarantees NFC output.
     public static func lowercased(_ string: String) -> String {
+        if string.utf8.allSatisfy({ $0 >= 97 && $0 <= 122 }) {
+            return string
+        }
         let nfc = string.precomposedStringWithCanonicalMapping
         return nfc.lowercased(with: locale).precomposedStringWithCanonicalMapping
     }

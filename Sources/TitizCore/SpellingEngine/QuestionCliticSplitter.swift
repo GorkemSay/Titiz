@@ -160,6 +160,12 @@ public enum QuestionCliticSplitter {
             return nil
         }
 
+        // Fast-path: skip Hunspell/frequency lookups unless the word ends with a question-clitic template.
+        guard lowered.contains("m"),
+              templates.contains(where: { lowered.hasSuffix($0.suffix) && nfc.count - $0.suffix.count >= 2 }) else {
+            return nil
+        }
+
         if englishWordlist.contains(lowered) || protectedWholeWords.contains(lowered) {
             return nil
         }
@@ -183,12 +189,12 @@ public enum QuestionCliticSplitter {
             let possessiveStemUnigram = frequencyTable.unigramLog10(stemWithoutFinalVowel)
 
             let allowSplitForNonPossessive = !looksLikePossessiveMStem && unigram <= -5.5
-            let allowSplitForImmediateQuestionMark = questionContext.immediatelyFollowedByQuestionMark && unigram <= -7.5
+            let allowSplitForImmediateQuestionMark = questionContext.immediatelyFollowedByQuestionMark && unigram <= -6.2
             let allowSplitForClauseQuestionGhostStem =
                 questionContext.clauseEndsWithQuestionMark &&
                 !questionContext.clauseHasOtherQuestionOperator &&
-                unigram <= -7.5 &&
-                possessiveStemUnigram <= -7.5
+                unigram <= -6.2 &&
+                possessiveStemUnigram <= -6.2
 
             if allowSplitForNonPossessive || allowSplitForImmediateQuestionMark {
                 requiresCollocationEvidence = false
@@ -283,7 +289,7 @@ public enum QuestionCliticSplitter {
                     } else {
                         cliticPMI = 0.0
                     }
-                    return (cand, uni, uni + 1.10 * gpa + 1.85 * (prevPMI + cliticPMI))
+                    return (cand, uni, uni + 1.10 * gpa + 1.85 * prevPMI + 0.35 * cliticPMI)
                 }.sorted { lhs, rhs in
                     if lhs.score != rhs.score { return lhs.score > rhs.score }
                     return lhs.candidate < rhs.candidate

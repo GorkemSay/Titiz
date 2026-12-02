@@ -41,8 +41,8 @@ UNIGRAM_MIN_LOG10 = -8.0
 UNIGRAM_MAX_LOG10 = -1.0
 BIGRAM_MIN_LOG10 = -6.0
 BIGRAM_MAX_LOG10 = 0.0
-SMOOTHING_ALPHA = 0.25
-SMOOTHING_VOCAB = 40.0
+SMOOTHING_ALPHA = 0.5
+SMOOTHING_VOCAB = 100.0
 
 FNV1A_OFFSET_BASIS = 14695981039346656037
 FNV1A_PRIME = 1099511628211
@@ -116,10 +116,10 @@ QUESTION_CLITICS = frozenset(
 )
 
 DOMAIN_WEIGHTS: dict[str, float] = {
-    "wikipedia": 0.20,
-    "news": 0.35,
-    "mixed": 0.25,
-    "tatoeba": 0.20,
+    "wikipedia": 0.22,
+    "news": 0.45,
+    "mixed": 0.23,
+    "tatoeba": 0.10,
 }
 
 
