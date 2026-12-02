@@ -379,3 +379,14 @@ Target gates (from `SPEC.md` Phase 2):
   - `swift run -c release TitizEval --enforce-gates` — Passed ALL gates (`exit 0`, `TitizCore: 1.1.0`): FP overall `0.00% (0/340)`, FP clean `0.00% (0/123)`, retention `100.00% (48/48)`, Bucket 1 recall `100.00% (70/70)`, overall in-scope recall `99.24% (131/132)`, edit precision `100.00% (131/131)`, Short `p50 = 1.023 ms / p95 = 1.220 ms`, Long `p50 = 9.889 ms / p95 = 10.573 ms`.
   - `./scripts/bundle-app.sh` — Passed (`exit 0`): built `dist/Titiz.app`, `dist/Titiz-1.1.0-macOS.zip` (`20M`, SHA-256: `8fe8dc46338c80b2b547873e858acc2517b90c2d721a1e678f6ba914cf72e96f`), and `dist/Titiz-1.1.0-macOS.dmg` (`24M`, SHA-256: `d86106b680f5983f628d189dc9a4a67726cd0e064e22c71ce85dd22ee9a63792`).
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.0 Phase 1 — Verified Corpus Fetcher & Domain-Weighted Frequency Table Builder
+
+- **Implemented Changes (`docs/v1.2.0-tr-freq-plan.md`, `scripts/fetch-corpora.sh`, `scripts/build-frequency-tables.py`):**
+  - Verified 7 live open-licensed Turkish corpora (~6.7M sentences, CC BY 4.0 + CC BY 2.0 FR): Leipzig `tur_wikipedia_2021_1M` (`0.20`), `tur_news_2020/2022/2023/2024_1M` (`0.35`), `tur_mixed_2014_1M` (`0.25`), and Tatoeba `tur_sentences.tsv.bz2` (`0.20`).
+  - Created resumable downloader `scripts/fetch-corpora.sh` with size and SHA-256 reporting.
+  - Upgraded `scripts/build-frequency-tables.py` with normalized domain weighting, two-stage ASCII-corrupted sentence filtering (`ASCII_CORRUPTED_MARKERS` + `< 2%` diacritic density for `>= 6`-token sentences), `250,000` unigram / `900,000` bigram capacity (`TZFQ` v1 compatible), calibrated Lidstone smoothing (`alpha=0.25, vocab=40.0`), question-clitic bigram retention, and expanded `sanityChecks`.
+- **Verification Results:**
+  - `bash -n scripts/fetch-corpora.sh` — Passed (`exit 0`).
+  - `python3 -m py_compile scripts/build-frequency-tables.py` — Passed (`exit 0`).
+- `SPEC.md` — Verified present and unmodified.

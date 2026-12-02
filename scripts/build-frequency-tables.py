@@ -1,19 +1,28 @@
 #!/usr/bin/env python3
-"""Builds compact Turkish unigram and quantized bigram frequency tables (tr_freq.bin).
+"""Builds compact domain-weighted Turkish unigram and quantized bigram frequency tables (tr_freq.bin).
 
-Sources:
+Sources (100% open-licensed: CC BY 4.0 & CC BY 2.0 FR):
     Leipzig Corpora Collection (Wortschatz Leipzig), CC BY 4.0:
-      - tur_wikipedia_2021_300K.tar.gz (300,000 sentences)
-      - tur_news_2020_300K.tar.gz (300,000 sentences)
+      - tur_wikipedia_2021_1M.tar.gz   (domain: wikipedia, weight: 0.20)
+      - tur_news_2020_1M.tar.gz        (domain: news, combined weight: 0.35)
+      - tur_news_2022_1M.tar.gz        (domain: news)
+      - tur_news_2023_1M.tar.gz        (domain: news)
+      - tur_news_2024_1M.tar.gz        (domain: news)
+      - tur_mixed_2014_1M.tar.gz       (domain: mixed, weight: 0.25)
+    Tatoeba, CC BY 2.0 FR:
+      - tur_sentences.tsv.bz2          (domain: tatoeba, weight: 0.20)
 
 Usage:
-    python3 scripts/build-frequency-tables.py --input-dir /tmp/titiz-phase3-fetch
+    ./scripts/fetch-corpora.sh --output-dir /tmp/titiz-v120-corpora
+    python3 scripts/build-frequency-tables.py --input-dir /tmp/titiz-v120-corpora
 """
 
 from __future__ import annotations
 
 import argparse
+import bz2
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
@@ -32,8 +41,8 @@ UNIGRAM_MIN_LOG10 = -8.0
 UNIGRAM_MAX_LOG10 = -1.0
 BIGRAM_MIN_LOG10 = -6.0
 BIGRAM_MAX_LOG10 = 0.0
-SMOOTHING_ALPHA = 0.5
-SMOOTHING_VOCAB = 200.0
+SMOOTHING_ALPHA = 0.25
+SMOOTHING_VOCAB = 40.0
 
 FNV1A_OFFSET_BASIS = 14695981039346656037
 FNV1A_PRIME = 1099511628211
@@ -63,6 +72,125 @@ ASCII_FOLD_TRANS = str.maketrans(
 )
 
 TOKEN_RE = re.compile(r"[A-Za-zÇĞIİÖŞÜçğıöşü]+")
+TR_DIACRITICS = frozenset("çğıöşü")
+
+# High-frequency ASCII-corrupted Turkish words indicating a sentence typed without Turkish diacritics.
+ASCII_CORRUPTED_MARKERS = frozenset(
+    {
+        "cok",
+        "icin",
+        "degil",
+        "cunku",
+        "yarin",
+        "guzel",
+        "turkiye",
+        "tesekkurler",
+        "gorusuruz",
+        "disari",
+        "calismak",
+        "ogrenci",
+        "geldimi",
+        "varmi",
+        "hersey",
+        "birsey",
+    }
+)
+
+QUESTION_CLITICS = frozenset(
+    {
+        "mi", "mı", "mu", "mü",
+        "miyim", "mıyım", "muyum", "müyüm",
+        "misin", "mısın", "musun", "müsün",
+        "miyiz", "mıyız", "muyuz", "müyüz",
+        "misiniz", "mısınız", "musunuz", "müsünüz",
+        "miydi", "mıydı", "muydu", "müydü",
+        "miydim", "mıydım", "muydum", "müydüm",
+        "miydin", "mıydın", "muydun", "müydün",
+        "miydik", "mıydık", "muyduk", "müydük",
+        "miydiniz", "mıydınız", "muydunuz", "müydünüz",
+        "miydiler", "mıydılar", "muydular", "müydüler",
+        "miymiş", "mıymış", "muymuş", "müymüş",
+        "miyse", "mıysa", "muysa", "müyse",
+        "midir", "mıdır", "mudur", "müdür",
+    }
+)
+
+DOMAIN_WEIGHTS: dict[str, float] = {
+    "wikipedia": 0.20,
+    "news": 0.35,
+    "mixed": 0.25,
+    "tatoeba": 0.20,
+}
+
+
+@dataclass(frozen=True)
+class CorpusSpec:
+    name: str
+    filename: str
+    domain: str
+    kind: str  # "leipzig_tar" or "tatoeba_bz2"
+    url: str
+    license: str
+
+
+CORPUS_SPECS: list[CorpusSpec] = [
+    CorpusSpec(
+        name="Leipzig Corpora Collection — tur_wikipedia_2021_1M",
+        filename="tur_wikipedia_2021_1M.tar.gz",
+        domain="wikipedia",
+        kind="leipzig_tar",
+        url="https://downloads.wortschatz-leipzig.de/corpora/tur_wikipedia_2021_1M.tar.gz",
+        license="CC BY 4.0",
+    ),
+    CorpusSpec(
+        name="Leipzig Corpora Collection — tur_news_2020_1M",
+        filename="tur_news_2020_1M.tar.gz",
+        domain="news",
+        kind="leipzig_tar",
+        url="https://downloads.wortschatz-leipzig.de/corpora/tur_news_2020_1M.tar.gz",
+        license="CC BY 4.0",
+    ),
+    CorpusSpec(
+        name="Leipzig Corpora Collection — tur_news_2022_1M",
+        filename="tur_news_2022_1M.tar.gz",
+        domain="news",
+        kind="leipzig_tar",
+        url="https://downloads.wortschatz-leipzig.de/corpora/tur_news_2022_1M.tar.gz",
+        license="CC BY 4.0",
+    ),
+    CorpusSpec(
+        name="Leipzig Corpora Collection — tur_news_2023_1M",
+        filename="tur_news_2023_1M.tar.gz",
+        domain="news",
+        kind="leipzig_tar",
+        url="https://downloads.wortschatz-leipzig.de/corpora/tur_news_2023_1M.tar.gz",
+        license="CC BY 4.0",
+    ),
+    CorpusSpec(
+        name="Leipzig Corpora Collection — tur_news_2024_1M",
+        filename="tur_news_2024_1M.tar.gz",
+        domain="news",
+        kind="leipzig_tar",
+        url="https://downloads.wortschatz-leipzig.de/corpora/tur_news_2024_1M.tar.gz",
+        license="CC BY 4.0",
+    ),
+    CorpusSpec(
+        name="Leipzig Corpora Collection — tur_mixed_2014_1M",
+        filename="tur_mixed_2014_1M.tar.gz",
+        domain="mixed",
+        kind="leipzig_tar",
+        url="https://downloads.wortschatz-leipzig.de/corpora/tur_mixed_2014_1M.tar.gz",
+        license="CC BY 4.0",
+    ),
+    CorpusSpec(
+        name="Tatoeba Turkish Sentences — tur_sentences.tsv.bz2",
+        filename="tur_sentences.tsv.bz2",
+        domain="tatoeba",
+        kind="tatoeba_bz2",
+        url="https://downloads.tatoeba.org/exports/per_language/tur/tur_sentences.tsv.bz2",
+        license="CC BY 2.0 FR",
+    ),
+]
 
 
 def turkish_lower(text: str) -> str:
@@ -91,9 +219,27 @@ def dequantize(q: int, min_val: float, max_val: float) -> float:
     return min_val + (q / 255.0) * (max_val - min_val)
 
 
-def process_tarball(tar_path: Path, unigrams: Counter[str], bigrams: Counter[tuple[str, str]]) -> tuple[int, int]:
-    sentences_count = 0
-    tokens_count = 0
+def is_clean_turkish_sentence(tokens: list[str]) -> bool:
+    """Two-stage ASCII-corrupted sentence filter to prevent ASCII typos from polluting frequencies."""
+    for tok in tokens:
+        if tok in ASCII_CORRUPTED_MARKERS:
+            return False
+
+    if len(tokens) >= 6:
+        total_chars = 0
+        diacritic_chars = 0
+        for tok in tokens:
+            total_chars += len(tok)
+            for ch in tok:
+                if ch in TR_DIACRITICS:
+                    diacritic_chars += 1
+        if total_chars > 0 and (diacritic_chars / total_chars) < 0.02:
+            return False
+
+    return True
+
+
+def iter_leipzig_sentences(tar_path: Path):
     with tarfile.open(tar_path, "r:gz") as tf:
         sent_member = next((m for m in tf.getmembers() if m.name.endswith("-sentences.txt")), None)
         if sent_member is None:
@@ -106,23 +252,51 @@ def process_tarball(tar_path: Path, unigrams: Counter[str], bigrams: Counter[tup
                 _, sentence = line.split("\t", 1)
             else:
                 sentence = line
-            sentence = unicodedata.normalize("NFC", sentence)
-            tokens = [turkish_lower(m.group(0)) for m in TOKEN_RE.finditer(sentence)]
-            if not tokens:
-                continue
-            sentences_count += 1
-            tokens_count += len(tokens)
-            unigrams.update(tokens)
-            for idx in range(len(tokens) - 1):
-                bigrams[(tokens[idx], tokens[idx + 1])] += 1
-    return sentences_count, tokens_count
+            yield sentence
+
+
+def iter_tatoeba_sentences(bz2_path: Path):
+    with bz2.open(bz2_path, "rt", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            parts = line.rstrip("\r\n").split("\t")
+            if len(parts) >= 3:
+                yield parts[2]
+
+
+def process_corpus(
+    spec: CorpusSpec,
+    path: Path,
+    unigrams: Counter[str],
+    bigrams: Counter[tuple[str, str]],
+) -> tuple[int, int, int]:
+    kept_sentences = 0
+    filtered_sentences = 0
+    tokens_count = 0
+
+    iterator = iter_leipzig_sentences(path) if spec.kind == "leipzig_tar" else iter_tatoeba_sentences(path)
+    for sentence in iterator:
+        tokens = [turkish_lower(m.group(0)) for m in TOKEN_RE.finditer(sentence)]
+        if not tokens:
+            continue
+        if not is_clean_turkish_sentence(tokens):
+            filtered_sentences += 1
+            continue
+        kept_sentences += 1
+        tokens_count += len(tokens)
+        unigrams.update(tokens)
+        for idx in range(len(tokens) - 1):
+            bigrams[(tokens[idx], tokens[idx + 1])] += 1
+
+    return kept_sentences, filtered_sentences, tokens_count
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build compact Turkish unigram + quantized bigram frequency table.")
-    parser.add_argument("--input-dir", type=Path, required=True, help="Directory containing Leipzig tarballs.")
-    parser.add_argument("--max-unigrams", type=int, default=150_000)
-    parser.add_argument("--max-bigrams", type=int, default=400_000)
+    parser = argparse.ArgumentParser(
+        description="Build compact domain-weighted Turkish unigram + quantized bigram frequency table."
+    )
+    parser.add_argument("--input-dir", type=Path, required=True, help="Directory containing downloaded corpora.")
+    parser.add_argument("--max-unigrams", type=int, default=250_000)
+    parser.add_argument("--max-bigrams", type=int, default=900_000)
     args = parser.parse_args()
 
     en_path = RESOURCES_DIR / "en_common_tech.txt"
@@ -130,25 +304,72 @@ def main() -> None:
         raise FileNotFoundError(f"Missing {en_path}; run scripts/build-character-assets.py first.")
     english_words = {line.strip() for line in en_path.read_text(encoding="utf-8").splitlines() if line.strip()}
 
-    corpora = [
-        ("tur_wikipedia_2021_300K", args.input_dir / "tur_wikipedia_2021_300K.tar.gz"),
-        ("tur_news_2020_300K", args.input_dir / "tur_news_2020_300K.tar.gz"),
-    ]
+    domain_unigrams: dict[str, Counter[str]] = defaultdict(Counter)
+    domain_bigrams: dict[str, Counter[tuple[str, str]]] = defaultdict(Counter)
+    domain_tokens: dict[str, int] = defaultdict(int)
 
-    raw_unigrams: Counter[str] = Counter()
-    raw_bigrams: Counter[tuple[str, str]] = Counter()
-    total_sentences = 0
+    corpus_meta: list[dict[str, object]] = []
+    total_kept_sentences = 0
+    total_filtered_sentences = 0
     total_tokens = 0
 
-    for label, path in corpora:
-        s_cnt, t_cnt = process_tarball(path, raw_unigrams, raw_bigrams)
-        total_sentences += s_cnt
-        total_tokens += t_cnt
-        print(f"Processed {label}: {s_cnt:,} sentences, {t_cnt:,} tokens")
+    for spec in CORPUS_SPECS:
+        path = args.input_dir / spec.filename
+        if not path.exists():
+            raise FileNotFoundError(
+                f"Missing {path}; run ./scripts/fetch-corpora.sh --output-dir {args.input_dir} first."
+            )
+        kept, filtered, tok_cnt = process_corpus(
+            spec,
+            path,
+            domain_unigrams[spec.domain],
+            domain_bigrams[spec.domain],
+        )
+        domain_tokens[spec.domain] += tok_cnt
+        total_kept_sentences += kept
+        total_filtered_sentences += filtered
+        total_tokens += tok_cnt
+        corpus_meta.append(
+            {
+                "name": spec.name,
+                "domain": spec.domain,
+                "url": spec.url,
+                "license": spec.license,
+                "keptSentences": kept,
+                "filteredSentences": filtered,
+                "tokens": tok_cnt,
+            }
+        )
+        print(
+            f"Processed {spec.filename} [{spec.domain}]: "
+            f"{kept:,} kept, {filtered:,} filtered, {tok_cnt:,} tokens"
+        )
 
-    # Keep top unigrams with count >= 2
-    eligible_unigrams = [(w, c) for w, c in raw_unigrams.most_common() if c >= 2]
-    kept_unigrams = dict(eligible_unigrams[: args.max_unigrams])
+    # Combine domains using normalized domain weights scaled to total_tokens.
+    weighted_unigrams: dict[str, float] = defaultdict(float)
+    weighted_bigrams: dict[tuple[str, str], float] = defaultdict(float)
+
+    for domain, weight in DOMAIN_WEIGHTS.items():
+        d_tokens = domain_tokens[domain]
+        if d_tokens == 0:
+            continue
+        scale = weight * (float(total_tokens) / float(d_tokens))
+        print(f"Domain '{domain}': {d_tokens:,} tokens -> weight {weight:.2f} (scale {scale:.4f})")
+
+        for w, c in domain_unigrams[domain].items():
+            if c >= 2:
+                weighted_unigrams[w] += c * scale
+        # Prune singleton bigrams per domain before merging to keep memory bounded on 6.7M sentences.
+        for pair, c in domain_bigrams[domain].items():
+            if c >= 2:
+                weighted_bigrams[pair] += c * scale
+
+        # Free domain counters immediately to keep peak RAM low.
+        domain_unigrams[domain].clear()
+        domain_bigrams[domain].clear()
+
+    sorted_weighted_uni = sorted(weighted_unigrams.items(), key=lambda kv: -kv[1])
+    kept_unigrams = dict(sorted_weighted_uni[: args.max_unigrams])
 
     folded_groups: dict[str, set[str]] = defaultdict(set)
     for w in kept_unigrams:
@@ -161,27 +382,29 @@ def main() -> None:
             ambiguous_words.add(w)
 
     eligible_bigrams = [
-        (pair, c)
-        for pair, c in raw_bigrams.most_common()
-        if c >= 2 and pair[0] in kept_unigrams and pair[1] in kept_unigrams
-        and (pair[0] in ambiguous_words or pair[1] in ambiguous_words)
+        (pair, score)
+        for pair, score in weighted_bigrams.items()
+        if pair[0] in kept_unigrams
+        and pair[1] in kept_unigrams
+        and (pair[0] in ambiguous_words or pair[1] in ambiguous_words or pair[1] in QUESTION_CLITICS)
     ]
+    eligible_bigrams.sort(key=lambda kv: -kv[1])
     kept_bigrams = eligible_bigrams[: args.max_bigrams]
 
-    # Deduplicate by FNV-1a 64-bit hash (highest frequency wins on any collision)
+    # Deduplicate by FNV-1a 64-bit hash (highest weighted score wins on any collision)
     unigram_table: dict[int, int] = {}
-    for w, c in sorted(kept_unigrams.items(), key=lambda kv: -kv[1]):
+    for w, score in sorted(kept_unigrams.items(), key=lambda kv: -kv[1]):
         h = fnv1a_64(w)
         if h not in unigram_table:
-            log_p = math.log10(c / float(total_tokens))
+            log_p = math.log10(score / float(total_tokens))
             unigram_table[h] = quantize(log_p, UNIGRAM_MIN_LOG10, UNIGRAM_MAX_LOG10)
 
     bigram_table: dict[int, int] = {}
-    for (w1, w2), c in kept_bigrams:
+    for (w1, w2), score in kept_bigrams:
         h = fnv1a_64(f"{w1}\t{w2}")
         if h not in bigram_table:
             denom = kept_unigrams[w1] + SMOOTHING_ALPHA * SMOOTHING_VOCAB
-            cond_log_p = math.log10((c + SMOOTHING_ALPHA) / denom)
+            cond_log_p = math.log10((score + SMOOTHING_ALPHA) / denom)
             bigram_table[h] = quantize(cond_log_p, BIGRAM_MIN_LOG10, BIGRAM_MAX_LOG10)
 
     sorted_unigrams = sorted(unigram_table.items(), key=lambda kv: kv[0])
@@ -201,7 +424,7 @@ def main() -> None:
 
     def lookup_bi(w1: str, w2: str) -> float | None:
         q = bigram_table.get(fnv1a_64(f"{w1}\t{w2}"))
-        return dequantize(q, BIGRAM_MIN_LOG10, BIGRAM_MAX_LOG10) if q is not None else None
+        return round(dequantize(q, BIGRAM_MIN_LOG10, BIGRAM_MAX_LOG10), 4) if q is not None else None
 
     sanity_checks = {
         "yarın_uni": round(lookup_uni("yarın"), 3),
@@ -226,25 +449,24 @@ def main() -> None:
         "isim|var_bi": lookup_bi("isim", "var"),
         "güzel|ise_bi": lookup_bi("güzel", "ise"),
         "güzel|işe_bi": lookup_bi("güzel", "işe"),
+        "üç|gün_bi": lookup_bi("üç", "gün"),
+        "iç|işleri_bi": lookup_bi("iç", "işleri"),
+        "on|üç_bi": lookup_bi("on", "üç"),
+        "yüz|yıl_bi": lookup_bi("yüz", "yıl"),
+        "doğru|mu_bi": lookup_bi("doğru", "mu"),
+        "kötü|mü_bi": lookup_bi("kötü", "mü"),
+        "iyi|mi_bi": lookup_bi("iyi", "mi"),
+        "yeterli|mi_bi": lookup_bi("yeterli", "mi"),
         "basın_uni": round(lookup_uni("basın"), 3),
     }
 
     meta = {
         "formatVersion": FORMAT_VERSION,
         "hashAlgorithm": "FNV-1a-64-UTF8",
-        "corpora": [
-            {
-                "name": "Leipzig Corpora Collection — tur_wikipedia_2021_300K",
-                "url": "https://downloads.wortschatz-leipzig.de/corpora/tur_wikipedia_2021_300K.tar.gz",
-                "license": "CC BY 4.0",
-            },
-            {
-                "name": "Leipzig Corpora Collection — tur_news_2020_300K",
-                "url": "https://downloads.wortschatz-leipzig.de/corpora/tur_news_2020_300K.tar.gz",
-                "license": "CC BY 4.0",
-            },
-        ],
-        "totalSentences": total_sentences,
+        "domainWeights": DOMAIN_WEIGHTS,
+        "corpora": corpus_meta,
+        "totalKeptSentences": total_kept_sentences,
+        "totalFilteredSentences": total_filtered_sentences,
         "totalTokens": total_tokens,
         "unigramCount": len(sorted_unigrams),
         "bigramCount": len(sorted_bigrams),
