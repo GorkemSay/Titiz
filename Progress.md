@@ -451,3 +451,15 @@ Target gates (from `SPEC.md` Phase 2):
 - **Held-out (`test` half):** precision `98.64% -> 99.03%`, exact sentences `80.69% -> 81.77%`, correct Turkish corrupted `0.188% -> 0.015%`, combined-mode changes to correct text `4.12% -> 2.86%`, recall `95.047% -> 95.040%`. Foreign names damaged `0.77% -> 0.30%` (13 -> 5); on a fresh list of 480 names not used for tuning, 7 -> 2.
 - **Verification:** `swift test` — Passed (61 / 61 tests). `TitizEval --enforce-gates` — Passed ALL gates. Baseline updated.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 3 — Frequency-Table Fallback for Words Hunspell Lacks
+
+- **Implemented Changes (`CharacterEngine.swift`, `CandidateGenerator.swift`):**
+  - When the typed word is not valid Turkish and Hunspell offers nothing (or only words rarer than `-6.0` log10), the engine tries every diacritic spelling against `tr_freq.bin`. It applies the best one if it scores at least `-6.5` log10 and is at least 10 times as common as the typed form and any other spelling. Confidence `0.90`.
+  - Restores names (`Tuğçe`, `Göktuğ`, `Nişantaşı`, `Kılıçdaroğlu`, `Fenerbahçe`) and everyday words (`çevrimiçi`, `önizleme`, `eşzamanlı`, `hoşçakal`), and corrects `Igdir -> İğdir` to `Iğdır`.
+  - Skipped for English words, mixed case (`eSIM`), `q`/`w`/`x`, three opening consonants (`Schroder`) and words with more than 7 convertible letters.
+  - **Trade-off:** some foreign names typed without their own accents get the spelling common in Turkish text (`Puskin -> Puşkin`, `Nurnberg -> Nürnberg`, `Rudiger -> Rüdiger`).
+  - **Still open:** `Isil`, `Gocek`, `Orcun`, `Turk`, `Kas`, `Tas`, `Mus` in isolation; the evidence does not clearly favour the name.
+- **Held-out (`test` half):** recall `95.04% -> 95.16%`, exact sentences `81.77% -> 82.06%`, precision `99.029% -> 99.028%`, correct Turkish corrupted `0.015% -> 0.016%`, English corrupted `0.004% -> 0.006%`. Turkish names missed `25.1% -> 3.4%` (52 -> 7); on a fresh list of 132 names, 46 -> 15 compared with step 1.
+- **Verification:** `swift test` — Passed (61 / 61 tests). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.003 ms`). Baseline updated.
+- `SPEC.md` — Verified present and unmodified.

@@ -25,6 +25,7 @@ public struct CandidateGenerationResult: Sendable, Equatable {
 /// Strictly one-way candidate generator with Turkish phonological pruning and combinatorial caps.
 public enum CandidateGenerator {
     public static let maxDictionaryProbes = 128
+    private static let maxExhaustiveMutableCount = 7
 
     private static let oneWayMap: [Character: Character] = [
         "c": "ç", "C": "Ç",
@@ -88,7 +89,7 @@ public enum CandidateGenerator {
         }
 
         let candidateStrings: [String]
-        if mutableIndices.count <= 7 {
+        if mutableIndices.count <= maxExhaustiveMutableCount {
             candidateStrings = enumerateExhaustive(chars: chars, mutableIndices: mutableIndices)
         } else {
             candidateStrings = generateBoundedCandidates(
@@ -138,6 +139,21 @@ public enum CandidateGenerator {
             validAlternatives: validAlternatives,
             mutableCount: mutableIndices.count
         )
+    }
+
+    /// Every one-way diacritic spelling of `word`, without checking the dictionary.
+    ///
+    /// Returns an empty list for words with too many mutable positions and for words that cannot be
+    /// Turkish: mixed-case tokens (`eSIM`), `q`/`w`/`x`, or three consonants at the start (`Schroder`).
+    static func uncheckedVariants(of word: String) -> [String] {
+        let chars = Array(word)
+        let mutableIndices = mutablePositions(in: chars)
+        guard !mutableIndices.isEmpty, mutableIndices.count <= maxExhaustiveMutableCount,
+              !chars.dropFirst().contains(where: \.isUppercase),
+              !chars.contains(where: { "qwxQWX".contains($0) }),
+              chars.prefix(3).contains(where: { frontVowels.contains($0) || backVowels.contains($0) })
+        else { return [] }
+        return enumerateExhaustive(chars: chars, mutableIndices: mutableIndices)
     }
 
     // MARK: - Private Enumeration & Bounded Search

@@ -145,6 +145,25 @@ public struct CharacterEngine: Sendable {
                 genResult = computed
             }
 
+            // The frequency table knows words that Hunspell lacks, mostly names (`Tuğçe`, `Nişantaşı`). They
+            // are also preferred over dictionary words too obscure to be meant (`Iğdır` over `İğdir`).
+            if !genResult.originalIsValid,
+               genResult.validAlternatives.allSatisfy({ frequencyTable.unigramLog10($0) < -6.0 }),
+               let attested = attestedRestoration(of: stem),
+               !genResult.validAlternatives.contains(attested) {
+                updatedStems[index] = attested
+                appliedDrafts[index] = AppliedEditDraft(
+                    origin: .character,
+                    ruleID: "char.bucket1",
+                    bucket: .bucket1,
+                    confidence: 0.90,
+                    originalStem: stem,
+                    replacementStem: attested,
+                    alternatives: genResult.validAlternatives
+                )
+                continue
+            }
+
             // Bucket 0: 0 valid Turkish alternatives -> leave untouched.
             guard !genResult.validAlternatives.isEmpty else {
                 continue
@@ -441,6 +460,31 @@ public struct CharacterEngine: Sendable {
             edits: edits,
             ambiguousSuggestions: ambiguousSuggestions
         )
+    }
+
+    /// Finds a spelling that Hunspell does not know when the frequency table has one clear Turkish spelling:
+    /// reasonably common, and at least 10 times as common as both the typed form and any other spelling.
+    private func attestedRestoration(of stem: String) -> String? {
+        let minimumUnigramLog10 = -6.5
+        let requiredLead = 1.0
+
+        guard !englishWordlist.contains(stem),
+              !englishWordlist.containsForeignStemWithTurkishSuffix(stem)
+        else { return nil }
+
+        var best: (candidate: String, score: Double)?
+        var runnerUp = frequencyTable.unigramLog10(stem)
+        for variant in CandidateGenerator.uncheckedVariants(of: stem) {
+            let score = frequencyTable.unigramLog10(variant)
+            if let current = best, score <= current.score {
+                runnerUp = max(runnerUp, score)
+            } else {
+                if let current = best { runnerUp = max(runnerUp, current.score) }
+                best = (variant, score)
+            }
+        }
+        guard let best, best.score >= minimumUnigramLog10, best.score - runnerUp >= requiredLead else { return nil }
+        return best.candidate
     }
 
     /// Returns `true` when the frequency table supports the typed spelling over every Turkish alternative.

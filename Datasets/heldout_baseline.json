@@ -3,14 +3,14 @@
   "scores": {
     "names": {
       "foreignNamesDamaged": 0.297,
-      "turkishNamesMissed": 25.121,
+      "turkishNamesMissed": 3.382,
       "turkishSuffixesMissed": 57.895,
       "numericSuffixesMissed": 81.818
     },
     "dev": {
-      "recall": 94.81,
-      "precision": 99.014,
-      "sentenceExact": 80.38,
+      "recall": 94.926,
+      "precision": 99.02,
+      "sentenceExact": 80.75,
       "turkishCorrupted": 0.015,
       "englishCorrupted": 0.0,
       "suggestionsPer100Words": 9.977,
@@ -18,14 +18,14 @@
       "combinedLinesChanged": 3.11
     },
     "test": {
-      "recall": 95.04,
-      "precision": 99.029,
-      "sentenceExact": 81.77,
-      "turkishCorrupted": 0.015,
-      "englishCorrupted": 0.004,
+      "recall": 95.157,
+      "precision": 99.028,
+      "sentenceExact": 82.06,
+      "turkishCorrupted": 0.016,
+      "englishCorrupted": 0.006,
       "suggestionsPer100Words": 10.339,
       "spellingLinesChanged": 2.72,
-      "combinedLinesChanged": 2.86
+      "combinedLinesChanged": 2.87
     }
   }
 }
