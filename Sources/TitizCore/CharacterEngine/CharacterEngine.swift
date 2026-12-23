@@ -92,6 +92,7 @@ public struct CharacterEngine: Sendable {
         var updatedStems: [Int: String] = [:]
         var appliedDrafts: [Int: AppliedEditDraft] = [:]
         var pendingBucket2: [PendingBucket2Item] = []
+        var pendingSuggestions: [Int: [String]] = [:]
         var intraDocCache: [String: CandidateGenerationResult] = [:]
 
         // Pass 1: Evaluate all eligible unprotected tokens; apply Bucket 1 immediately so Pass 2
@@ -150,6 +151,15 @@ public struct CharacterEngine: Sendable {
             }
 
             let isASCIIFoldedTurkishEntity = asciiFoldedTurkishEntities.contains(stem)
+
+            // A word that is attested exactly as typed is most likely a foreign name (`Icardi`, `Sato`):
+            // offer the Turkish form as a suggestion instead of applying it.
+            if !genResult.originalIsValid, !isASCIIFoldedTurkishEntity,
+               isAttestedAsTyped(stem, alternatives: genResult.validAlternatives) {
+                pendingSuggestions[index] = genResult.validAlternatives
+                continue
+            }
+
             let collidesWithEnglish = !isASCIIFoldedTurkishEntity && (
                 englishWordlist.contains(stem)
                 || englishWordlist.containsForeignStemWithTurkishSuffix(stem)
@@ -189,7 +199,6 @@ public struct CharacterEngine: Sendable {
             tokens: tokens,
             updatedStems: updatedStems
         )
-        var pendingSuggestions: [Int: [String]] = [:]
 
         for item in pendingBucket2 {
             let tokenIdx = item.tokenIndex
@@ -261,6 +270,7 @@ public struct CharacterEngine: Sendable {
                     let marginOverRunnerUp = bestAlt.score - secondScore
                     if !isEmbeddedInForeignContext,
                        marginOverOrig >= config.originalValidOverrideThreshold,
+                       frequencyTable.unigramLog10(bestAlt.candidate) >= config.englishCollisionMinUnigramLog10,
                        marginOverRunnerUp >= config.runnerUpMargin {
                         shouldApply = true
                         computedConfidence = sigmoidConfidence(marginOverOrig - config.originalValidOverrideThreshold + 0.8)
@@ -431,6 +441,21 @@ public struct CharacterEngine: Sendable {
             edits: edits,
             ambiguousSuggestions: ambiguousSuggestions
         )
+    }
+
+    /// Returns `true` when the frequency table supports the typed spelling over every Turkish alternative.
+    ///
+    /// Turkish words typed without diacritics are rare in the corpus compared with their correct form, so
+    /// near-equal frequency marks a foreign word. Capitalized words need less evidence.
+    private func isAttestedAsTyped(
+        _ stem: String,
+        alternatives: [String]
+    ) -> Bool {
+        let typed = frequencyTable.unigramLog10(stem)
+        guard typed > TurkishFrequencyTable.unseenUnigramLog10 else { return false }
+
+        let requiredLead = stem.first?.isUppercase == true ? -0.5 : 1.0
+        return alternatives.allSatisfy { typed - frequencyTable.unigramLog10($0) >= requiredLead }
     }
 
     /// Picks between long inflected forms that are all missing from the frequency table by comparing their

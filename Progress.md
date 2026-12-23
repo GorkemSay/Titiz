@@ -440,3 +440,14 @@ Target gates (from `SPEC.md` Phase 2):
 - **Held-out (`test` half):** recall `94.95% -> 95.05%`, precision `98.61% -> 98.64%`, exact sentences `80.33% -> 80.69%`, corruption unchanged. Suggestions rose `10.512 -> 10.517` per 100 words (an extra suggestion on `sunucusunu`; text unchanged), accepted until step 11.
 - **Verification:** `swift test` — Passed (60 / 60 tests). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 7.260 ms`). Baseline updated.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 2 — Foreign Names Stay as Typed
+
+- **Implemented Changes (`CharacterEngine.swift`, `tier2b_entities.txt`, `scripts/build-wikidata-entities.py`):**
+  - A word that is not valid Turkish but is attested in `tr_freq.bin` about as often as its Turkish form is kept as typed, with the Turkish form offered as a suggestion (`Icardi`, `Mancini`, `Sato`). Capitalized words may trail by up to `0.5` log10; other words must lead by `1.0`.
+  - Added `Asana`, `Cupra`, `Dali`, `Durer`, `Juri`, `Kirk`, `Mac`, `Ozu`, `Pence` to Tier 2B (`748 -> 757`): protected mid-sentence, before an apostrophe or next to a cue word, never at a plain sentence start (`Kirk kisi -> Kırk kişi`).
+  - Overriding an English word that is also valid Turkish now needs a candidate of at least `-6.0` log10, as already required for invalid originals (`Asana` no longer becomes `Aşana`).
+  - **Trade-off:** capitalized `Mac` meaning `Maç` inside a sentence or heading (`Canli Mac Sonuclari`) and `Tus` meaning `Tuş` now stay ASCII.
+- **Held-out (`test` half):** precision `98.64% -> 99.03%`, exact sentences `80.69% -> 81.77%`, correct Turkish corrupted `0.188% -> 0.015%`, combined-mode changes to correct text `4.12% -> 2.86%`, recall `95.047% -> 95.040%`. Foreign names damaged `0.77% -> 0.36%` (13 -> 6); on a fresh list of 480 names not used for tuning, 7 -> 2.
+- **Verification:** `swift test` — Passed (61 / 61 tests). `TitizEval --enforce-gates` — Passed ALL gates. Baseline updated.
+- `SPEC.md` — Verified present and unmodified.

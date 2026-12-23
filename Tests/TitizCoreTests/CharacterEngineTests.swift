@@ -258,4 +258,18 @@ struct CharacterEngineTests {
             #expect(res.correctedText == expected, "Long word '\(input)' produced '\(res.correctedText)' instead of '\(expected)'")
         }
     }
+
+    @Test("v1.2.1: names attested as typed stay untouched and offer the Turkish form as a suggestion")
+    func attestedForeignNamesBecomeSuggestions() {
+        for (name, candidate) in [("Icardi", "İcardı"), ("Sato", "Şato"), ("Mancini", "Mancını")] {
+            let input = "\(name) hakkinda konustuk."
+            let res = Self.engine.correct(input, mode: .character)
+            #expect(res.correctedText == "\(name) hakkında konuştuk.")
+            #expect(res.ambiguousSuggestions.contains { $0.original == name && $0.candidates.contains(candidate) })
+        }
+
+        // Common Turkish names typed without diacritics are still restored.
+        let turkish = Self.engine.correct("Cagri, Cigdem ve Sahin geldi.", mode: .character)
+        #expect(turkish.correctedText == "Çağrı, Çiğdem ve Şahin geldi.")
+    }
 }

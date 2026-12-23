@@ -79,6 +79,16 @@ CANONICAL_SUPPLEMENT: list[tuple[str, str]] = [
     ("Orta Doğu Teknik Üniversitesi", "tr_institution"),
     ("Atatürk Havalimanı", "tr_place"),
     ("İstanbul Havalimanı", "tr_place"),
+    # Foreign names that collide with Turkish words once diacritics are restored (Maç, Kırk, Dalı, Jüri, ...)
+    ("Asana", "software_platform"),
+    ("Cupra", "brand"),
+    ("Dali", "person"),
+    ("Durer", "person"),
+    ("Juri", "person"),
+    ("Kirk", "person"),
+    ("Mac", "product"),
+    ("Ozu", "person"),
+    ("Pence", "person"),
     # Common Turkish given names (subject to collision filter -> colliding ones route to Tier2B)
     ("Ahmet", "tr_name"), ("Mehmet", "tr_name"), ("Mustafa", "tr_name"), ("Ali", "tr_name"),
     ("Ömer", "tr_name"), ("Emre", "tr_name"), ("Burak", "tr_name"), ("Mert", "tr_name"),
