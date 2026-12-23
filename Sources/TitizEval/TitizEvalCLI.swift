@@ -11,6 +11,7 @@ private struct CLIOptions {
     var jsonOutput: Bool = false
     var verbose: Bool = false
     var enforceGates: Bool = false
+    var pipeMode: CorrectionMode?
     var showHelp: Bool = false
 }
 
@@ -39,6 +40,11 @@ struct TitizEvalCLI {
             }
 
             let engine = TitizEngine()
+            if let pipeMode = options.pipeMode {
+                try runPipe(mode: pipeMode, using: engine)
+                return
+            }
+
             let latencyReport = options.skipLatency
                 ? nil
                 : LatencyBenchmarker.measure(using: engine, iterations: options.latencyIterations)
@@ -112,6 +118,24 @@ struct TitizEvalCLI {
         }
     }
 
+    private struct PipeResult: Encodable {
+        let text: String
+        let suggestions: Int
+    }
+
+    /// Reads one JSON string per stdin line and writes one JSON result per line.
+    /// JSON framing keeps U+2028 and other line separators inside the text intact.
+    private static func runPipe(mode: CorrectionMode, using engine: TitizEngine) throws {
+        let decoder = JSONDecoder()
+        let encoder = JSONEncoder()
+        while let line = readLine() {
+            let input = try decoder.decode(String.self, from: Data(line.utf8))
+            let result = engine.correct(input, mode: mode)
+            let output = PipeResult(text: result.correctedText, suggestions: result.ambiguousSuggestions.count)
+            print(String(decoding: try encoder.encode(output), as: UTF8.self))
+        }
+    }
+
     private static func parseArguments(_ args: [String]) throws -> CLIOptions {
         var options = CLIOptions()
         var index = 0
@@ -160,6 +184,12 @@ struct TitizEvalCLI {
                 options.verbose = true
             case "--enforce-gates":
                 options.enforceGates = true
+            case "--pipe":
+                index += 1
+                guard index < args.count, let mode = CorrectionMode(rawValue: args[index]) else {
+                    throw CLIError.invalidArguments("--pipe requires character, spelling, or combined.")
+                }
+                options.pipeMode = mode
             case "--help", "-h":
                 options.showHelp = true
             default:
@@ -192,6 +222,7 @@ struct TitizEvalCLI {
           --json                        Emit JSON report instead of plain text
           --verbose                     Print mismatched dev cases (suppressed for blind datasets)
           --enforce-gates               Exit with code 2 if any quality or latency gate fails
+          --pipe <mode>                 Correct JSON strings from stdin, one per line, emitting JSON lines
           -h, --help                    Show this help message
         """
         print(usage)

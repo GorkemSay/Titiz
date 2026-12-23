@@ -1,0 +1,93 @@
+{
+  "description": "Hand-written name probes for scripts/heldout-eval.py. Foreign names must stay exactly as typed; Turkish names are ASCII-folded and must be restored.",
+  "foreign": {
+    "surnames": [
+      "Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis", "Rodriguez", "Martinez",
+      "Hernandez", "Lopez", "Gonzalez", "Wilson", "Anderson", "Thomas", "Taylor", "Moore", "Jackson", "Martin",
+      "Lee", "Perez", "Thompson", "White", "Harris", "Sanchez", "Clark", "Ramirez", "Lewis", "Robinson", "Walker",
+      "Young", "Allen", "King", "Wright", "Scott", "Torres", "Nguyen", "Hill", "Flores", "Green", "Adams", "Nelson",
+      "Baker", "Hall", "Rivera", "Campbell", "Mitchell", "Carter", "Roberts", "Gomez", "Phillips", "Evans",
+      "Turner", "Diaz", "Parker", "Cruz", "Edwards", "Collins", "Reyes", "Stewart", "Morris", "Morales", "Murphy",
+      "Cook", "Rogers", "Gutierrez", "Ortiz", "Morgan", "Cooper", "Peterson", "Bailey", "Reed", "Kelly", "Howard",
+      "Ramos", "Kim", "Cox", "Ward", "Richardson", "Watson", "Brooks", "Chavez", "Wood", "James", "Bennett", "Gray",
+      "Mendoza", "Ruiz", "Hughes", "Price", "Alvarez", "Castillo", "Sanders", "Patel", "Myers", "Long", "Ross",
+      "Foster", "Jimenez", "Rossi", "Russo", "Ferrari", "Bianchi", "Romano", "Colombo", "Ricci", "Marino", "Greco",
+      "Bruno", "Gallo", "Conti", "Costa", "Giordano", "Mancini", "Rizzo", "Lombardi", "Moretti", "Muller",
+      "Schmidt", "Schneider", "Fischer", "Weber", "Wagner", "Becker", "Schulz", "Hoffmann", "Koch", "Bauer",
+      "Richter", "Klein", "Wolf", "Schroder", "Neumann", "Braun", "Zimmermann", "Ivanov", "Smirnov", "Kuznetsov",
+      "Popov", "Sokolov", "Putin", "Lenin", "Stalin", "Messi", "Ronaldo", "Icardi", "Osimhen", "Mourinho",
+      "Guardiola", "Klopp", "Ancelotti", "Musk", "Bezos", "Gates", "Jobs", "Zuckerberg", "Altman", "Nadella",
+      "Pichai", "Sato", "Suzuki", "Tanaka", "Ito", "Kobayashi", "Kato", "Miyazaki", "Murakami", "Kurosawa",
+      "Nietzsche", "Kant", "Hegel", "Sartre", "Camus", "Foucault", "Dostoyevski", "Tolstoy", "Gogol", "Kafka",
+      "Borges", "Marquez", "Cortazar", "Hugo", "Balzac", "Zola", "Proust", "Orwell", "Huxley", "Joyce", "Woolf",
+      "Shakespeare", "Dickens", "Hitchcock", "Kubrick", "Scorsese", "Coppola", "Fincher", "Villeneuve", "Nolan",
+      "Spielberg", "Lucas", "Picasso", "Dali", "Gogh", "Monet", "Mozart", "Bach", "Chopin", "Vivaldi"
+    ],
+    "brands": [
+      "Uber", "Bolt", "Zoom", "Slack", "Trello", "Notion", "Figma", "Asana", "Jira", "Canva", "Shopify", "Stripe",
+      "Sentry", "Vercel", "Supabase", "Prisma", "Redis", "Kafka", "Mongo", "Oracle", "Cisco", "Dell", "Lenovo",
+      "Asus", "Acer", "Huawei", "Xiaomi", "Oppo", "Vivo", "Casio", "Seiko", "Rolex", "Omega", "Tissot", "Gucci",
+      "Prada", "Dior", "Chanel", "Zara", "Mango", "Bershka", "Nike", "Puma", "Adidas", "Reebok", "Skoda", "Dacia",
+      "Seat", "Fiat", "Citroen", "Volvo", "Lexus", "Subaru", "Suzuki", "Tesla", "Rivian", "Lucid", "Porsche",
+      "Bugatti", "Ducati", "Yamaha", "Kawasaki", "Pepsi", "Fanta", "Sprite", "Oreo", "Milka", "Lipton", "Knorr",
+      "Danone", "Costco", "Ikea", "Tiktok", "Instagram", "Telegram", "Signal", "Discord", "Twitch", "Reddit",
+      "Quora", "Tinder", "Bumble", "Duolingo", "Coursera", "Udemy", "Steam", "Roblox", "Minecraft", "Fortnite",
+      "Skyrim", "Witcher", "Cursor", "Copilot", "Gemini", "Claude", "Grok", "Mistral", "Perplexity", "Python",
+      "Rust", "Kotlin", "Dart", "Flutter", "Django", "Laravel", "Angular", "Svelte"
+    ],
+    "cities": [
+      "Paris", "Londra", "Berlin", "Roma", "Milano", "Barcelona", "Madrid", "Lisbon", "Porto", "Oslo", "Bergen",
+      "Stockholm", "Helsinki", "Riga", "Tallinn", "Vilnius", "Prag", "Bratislava", "Zagreb", "Split", "Sofia",
+      "Bucuresti", "Cluj", "Cenevre", "Zurich", "Basel", "Lyon", "Nice", "Marsilya", "Bordo", "Lille", "Ghent",
+      "Antwerp", "Rotterdam", "Utrecht", "Dublin", "Cork", "Glasgow", "Edinburgh", "Bristol", "Leeds", "Liverpool",
+      "Boston", "Chicago", "Houston", "Austin", "Dallas", "Denver", "Seattle", "Portland", "Miami", "Tampa",
+      "Orlando", "Atlanta", "Toronto", "Montreal", "Vancouver", "Tokyo", "Osaka", "Kyoto", "Seul", "Busan", "Pekin",
+      "Singapur", "Bangkok", "Sidney", "Melbourne", "Perth", "Kahire", "Tunus", "Dakar", "Lagos", "Nairobi",
+      "Santiago", "Bogota", "Lima", "Quito", "Caracas", "Havana", "Cordoba", "Sevilla", "Granada", "Malaga",
+      "Valencia", "Bilbao", "Napoli", "Torino", "Bologna", "Siena", "Pisa", "Verona", "Tiran", "Saraybosna",
+      "Belgrad", "Selanik", "Tiflis", "Erivan", "Astana"
+    ]
+  },
+  "turkish": {
+    "firstNames": [
+      "Ayşe", "Çağla", "Çiğdem", "Özge", "Özlem", "Gülşen", "Gülşah", "Şule", "Şebnem", "Şeyma", "Tuğba", "Tuğçe",
+      "Büşra", "Kübra", "Hüseyin", "Oğuz", "Oğuzhan", "Oğulcan", "Çağatay", "Çağlar", "Doğukan", "Doğan", "Uğur",
+      "Uğurcan", "Işıl", "Işık", "Ilgın", "İbrahim", "İsmail", "İlker", "İlhan", "İlayda", "İpek", "İrem", "İnci",
+      "Yiğit", "Yağmur", "Yıldız", "Yılmaz", "Gökhan", "Göksel", "Gökçe", "Görkem", "Gözde", "Gül", "Gülay",
+      "Günay", "Güneş", "Ömer", "Önder", "Özgür", "Özcan", "Özkan", "Ümit", "Ülkü", "Ünal", "Şükrü", "Şahin",
+      "Şevval", "Şerife", "Şenol", "Şener", "Barış", "Aslı", "Aslıhan", "Nazlı", "Nurgül", "Songül", "Ayşegül",
+      "Ayşenur", "Ayça", "Aytaç", "Bahçe", "Koç", "Taşkın", "Coşkun", "Erdoğan", "Ertuğrul", "Orçun", "Tunç",
+      "Göktuğ", "Süleyman", "Müge", "Müjde", "Tülay", "Türkan", "Çınar", "Çetin", "Kürşat", "Bülent"
+    ],
+    "surnames": [
+      "Yıldırım", "Öztürk", "Özdemir", "Kılıç", "Çelik", "Şimşek", "Çakır", "Çetin", "Koç", "Kurtuluş", "Özkan",
+      "Güneş", "Şahin", "Aydın", "Yıldız", "Doğan", "Taş", "Coşkun", "Güler", "Türk", "Gül", "Yalçın", "Yiğit",
+      "Sarı", "Çoban", "Işık", "Avcı", "Ünal", "Yüksel", "Ateş", "Aktaş", "Erdoğan", "Kılıçdaroğlu", "İmamoğlu",
+      "Yavaş", "Özel", "Bahçeli", "Akşener", "Demirtaş", "Çavuşoğlu", "Davutoğlu", "Karaoğlu", "Hacıoğlu",
+      "Müftüoğlu", "Kadıoğlu", "Çalhanoğlu", "Aktürkoğlu", "Yılmaz", "Çakıroğlu", "Topçu", "Demirağ", "Bayındır",
+      "Büyükekşi", "Şengün", "Osmanoğlu", "Karadağ", "Günay"
+    ],
+    "places": [
+      "İstanbul", "İzmir", "Eskişehir", "Diyarbakır", "Şanlıurfa", "Kahramanmaraş", "Muğla", "Çanakkale",
+      "Tekirdağ", "Balıkesir", "Kırklareli", "Aydın", "Uşak", "Kütahya", "Çorum", "Çankırı", "Kırıkkale",
+      "Kırşehir", "Nevşehir", "Niğde", "Elazığ", "Bingöl", "Muş", "Ağrı", "Iğdır", "Şırnak", "Gümüşhane", "Düzce",
+      "Karabük", "Bartın", "Kadıköy", "Beşiktaş", "Üsküdar", "Şişli", "Beyoğlu", "Bakırköy", "Ümraniye", "Ataşehir",
+      "Başakşehir", "Büyükçekmece", "Beylikdüzü", "Çankaya", "Keçiören", "Karşıyaka", "Alaçatı", "Çeşme", "Göcek",
+      "Kaş", "Kuşadası", "Nişantaşı", "Ortaköy", "Sarıyer", "Maçka", "Bağcılar", "Güngören", "Eminönü",
+      "Eyüpsultan", "Kağıthane", "Ayvalık", "Ürgüp", "Göreme", "Fenerbahçe", "Göztepe", "Gençlerbirliği",
+      "İngiltere", "İtalya", "İspanya", "İsviçre", "İsveç", "Çin", "Güney", "Mısır", "Hırvatistan", "Gürcistan",
+      "Kıbrıs", "Özbekistan"
+    ]
+  },
+  "turkishSuffixes": [
+    "Ankara'nın", "Ankara'nı", "Ankara'mız", "Ankara'mızın", "Ankara'lıların", "Ankara'lıyım", "Ankara'ymış",
+    "Ankara'dır", "Ankara'sız", "Ankara'sının", "Ankara'daymış", "Ankara'ylaymış", "Ali'ymiş", "Atatürk'üm",
+    "Atatürk'ün", "Atatürk'müş", "Atatürk'ündür", "Atatürk'ümüz", "Atatürk'çü", "Atatürk'lük", "Trabzon'muş",
+    "Trabzon'lu", "İzmir'miş", "İzmir'imiz", "Gül'ünü", "Gül'üne", "Türkiye'miş", "Boğaziçi'liymiş", "Ayhan'ınki",
+    "Ayhan'mış", "Ayhan'ındı", "Ayhan'dı", "Ayhan'ınkini", "Eylül'ünde", "Ekim'inde", "Aralık'ındaki",
+    "Hasan'ınkiler", "Hasan'ındır"
+  ],
+  "numericSuffixes": [
+    "3'üncü", "2'nci", "3'ünde", "10'uncu", "6'sı", "6'ncı", "40'ı", "4'ü", "2024'ün", "90'ında", "100'ü"
+  ]
+}

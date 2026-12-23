@@ -419,3 +419,14 @@ Target gates (from `SPEC.md` Phase 2):
   - `swift run -c release TitizEval --enforce-gates` (`TitizCore: 1.2.0`) — Passed ALL gates (`exit 0`): FP `0.00% (0/340)`, Clean FP `0.00% (0/123)`, Retention `100.00% (48/48)`, Bucket 1 Recall `100.00% (70/70)`, Overall Recall `100.00% (132/132)`, Edit Precision `100.00% (132/132)`, Exact Match `60/60 (100.00%)`, Short `p50 = 0.772 ms / p95 = 0.929 ms`, Long `p50 = 8.487 ms / p95 = 9.228 ms`.
   - `./scripts/bundle-app.sh` — Passed (`exit 0`): built `dist/Titiz.app`, `dist/Titiz-1.2.0-macOS.zip` (`25M`, SHA-256: `dcaaa88d80a70f93bf663f1e77ba2c52762c6acba9e6f2eb177f55b2814615dc`), and `dist/Titiz-1.2.0-macOS.dmg` (`29M`, SHA-256: `c39e2b31d765ee055611b7e9317a6285b545cb00721aaf5767a554d78884bc2a`).
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 0 — Held-Out Evaluation & Regression Baseline
+
+- **Implemented Changes (`scripts/heldout-eval.py`, `TitizEvalCLI.swift`, `RegressionCasesTests.swift`, `Datasets/`):**
+  - Added `scripts/heldout-eval.py`: ASCII-folds ~20,000 Turkish macOS UI strings, corrects them and scores the result against the originals, plus correct Turkish, English and name probes. Strings stay in the gitignored `scripts/.cache/`; only aggregate scores are committed (`Datasets/heldout_baseline.json`).
+  - Added `TitizEval --pipe <mode>` (JSON lines in/out) for scripted evaluation.
+  - Added `Datasets/regression_cases.json` (54 hand-written cases, 34 marked `knownFailure`) with a ratchet test that fails on regressions and on fixed cases whose flag was not flipped.
+  - No engine behaviour changed.
+- **Baseline (`test` half):** recall `94.95%`, precision `98.61%`, exact sentences `80.33%`, correct Turkish corrupted `0.188%`, English corrupted `0.004%`, suggestions `10.51` per 100 words, foreign names damaged `0.77%`, Turkish names missed `25.12%`.
+- **Verification:** `swift test` — Passed (60 / 60 tests in 11 suites). `TitizEval --enforce-gates` — Passed ALL gates. `scripts/heldout-eval.py` rerun reproduces the baseline exactly.
+- `SPEC.md` — Verified present and unmodified.

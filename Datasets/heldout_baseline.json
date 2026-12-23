@@ -1,0 +1,31 @@
+{
+  "corpus": "4e9a21b32eb92229",
+  "scores": {
+    "names": {
+      "foreignNamesDamaged": 0.772,
+      "turkishNamesMissed": 25.121,
+      "turkishSuffixesMissed": 57.895,
+      "numericSuffixesMissed": 81.818
+    },
+    "dev": {
+      "recall": 94.724,
+      "precision": 98.656,
+      "sentenceExact": 79.32,
+      "turkishCorrupted": 0.161,
+      "englishCorrupted": 0.004,
+      "suggestionsPer100Words": 10.155,
+      "spellingLinesChanged": 2.97,
+      "combinedLinesChanged": 4.18
+    },
+    "test": {
+      "recall": 94.953,
+      "precision": 98.612,
+      "sentenceExact": 80.33,
+      "turkishCorrupted": 0.188,
+      "englishCorrupted": 0.004,
+      "suggestionsPer100Words": 10.512,
+      "spellingLinesChanged": 2.72,
+      "combinedLinesChanged": 4.12
+    }
+  }
+}

@@ -5,6 +5,9 @@ This directory stores development fixtures and schema definitions for `TitizEval
 ## Files
 
 - `dev_cases.json` — Checked-in development and regression suite covering all three operating modes (`character`, `spelling`, `combined`), clean sentences, code-switched English+Turkish, colliding entities, minimal pairs, and fused clitics.
+- `regression_cases.json` — Hand-written cases for the v1.2.1 fixes, run by `swift test`. `knownFailure: true` marks a bug that is not fixed yet; the test fails when such a case starts passing, so its flag must be flipped together with the fix.
+- `name_probes.json` — Hand-written foreign names (must stay untouched) and Turkish names and suffixes (must be restored) used by `scripts/heldout-eval.py`.
+- `heldout_baseline.json` — Recorded aggregate scores of `scripts/heldout-eval.py`. Contains no corpus text.
 - `blind_cases.schema.json` — JSON Schema (Draft 2020-12) defining the exact format for held-out blind evaluation files.
 - `blind_cases.json` *(gitignored, local-only)* — Optional user-supplied held-out blind dataset. Never commit blind datasets to git and never inspect individual blind examples when tuning thresholds or rules.
 
@@ -28,3 +31,19 @@ swift run TitizEval --blind Datasets/blind_cases.json --enforce-gates
 ```
 
 When `--blind` is used, `TitizEval` automatically suppresses per-case `input` / `expected` / `actual` output in both text and JSON modes so developers and coding agents observe only aggregate quality and latency metrics.
+
+## Held-Out Evaluation on macOS Strings
+
+`dev_cases.json` is small and fully solved, so it cannot show whether a change helps or hurts on ordinary text. `scripts/heldout-eval.py` strips the Turkish characters from about 20,000 Turkish UI strings installed with macOS, corrects them and compares the result with the originals. It also checks correct Turkish, English text and names.
+
+```bash
+swift build -c release --product TitizEval
+python3 scripts/heldout-eval.py                    # compare with the baseline (exits with 2 if any score is worse)
+python3 scripts/heldout-eval.py --show 30          # also list the most common failures
+python3 scripts/heldout-eval.py --update-baseline  # record new scores
+```
+
+- The strings belong to Apple. They are cached in `scripts/.cache/` (gitignored) and must never be committed.
+- The corpus is split into two halves. Failures are listed only for the `dev` half; quote the `test` half.
+- `spellingLinesChanged` and `combinedLinesChanged` count every change to correct text, including legitimate ones such as capitalising a sentence fragment. Read them as a trend, not an error rate.
+- The strings differ between macOS versions, so a baseline is only compared with the corpus it was recorded on.
