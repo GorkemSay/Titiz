@@ -174,6 +174,10 @@ public enum QuestionCliticSplitter {
             return nil
         }
 
+        if isInflectedMWord(lowered, dictionary: dictionary, frequencyTable: frequencyTable) {
+            return nil
+        }
+
         // Never split real Turkish whole words: when Hunspell accepts `nfc`, only split if:
         //  (a) it is a known over-permissive Hunspell verbal truncation (`varmı`, `varmi`, `yokmu`), OR
         //  (b) the stem without final vowel isn't valid and the form is rare (`unigram <= -5.5`), OR
@@ -216,6 +220,9 @@ public enum QuestionCliticSplitter {
             )
             let hasRealUnsplitAlternative = unsplitCandidates.validAlternatives.contains { alt in
                 let loweredAlt = TurkishLocale.lowercased(alt)
+                if isInflectedMWord(loweredAlt, dictionary: dictionary, frequencyTable: frequencyTable) {
+                    return true
+                }
                 if frequencyTable.unigramLog10(loweredAlt) > -7.5 {
                     return true
                 }
@@ -322,6 +329,50 @@ public enum QuestionCliticSplitter {
         }
 
         return nil
+    }
+
+    // MARK: - Whole-Word Evidence
+
+    /// Whether `lowered` is a word whose own last consonant is `m`, optionally followed by a copula:
+    /// `ölçümü(dür)`, `yirmi(dir)`, `resmi(ydi)`, `işlemi(yse)`.
+    ///
+    /// Such words take a plural (`ölçümler`, `yirmiler`). A stem fused with the question particle does not
+    /// (`geldimler`, `hastamlar`), even though Hunspell accepts `hastamı` as "my patient".
+    static func isInflectedMWord(
+        _ lowered: String,
+        dictionary: HunspellDictionary,
+        frequencyTable: TurkishFrequencyTable
+    ) -> Bool {
+        // Every template starts with the two-letter particle; the rest is the copula or person ending.
+        let minimumBaseUnigramLog10 = -6.5
+        return templates.contains { template in
+            guard lowered.hasSuffix(template.suffix) else { return false }
+            let base = String(lowered.dropLast(template.suffix.count - 2))
+            let noun = String(base.dropLast())
+            guard noun.count >= 3,
+                  !knownOverpermissiveClitics.contains(base),
+                  CandidateGenerator.isValidTurkishWord(base, dictionary: dictionary) else {
+                return false
+            }
+
+            let isFront = "eiöü".contains(base.last(where: { "aeıioöuü".contains($0) }) ?? "a")
+            let plural = isFront ? "ler" : "lar"
+            let baseUnigram = frequencyTable.unigramLog10(base)
+            let isAttested = baseUnigram >= minimumBaseUnigramLog10
+
+            if CandidateGenerator.isValidTurkishWord(noun + plural, dictionary: dictionary),
+               isAttested || [noun, noun + plural].contains(where: {
+                   frequencyTable.unigramLog10($0) >= minimumBaseUnigramLog10
+               }) {
+                return true
+            }
+            guard isAttested else { return false }
+            if CandidateGenerator.isValidTurkishWord(base + plural, dictionary: dictionary) {
+                return true
+            }
+            // `ismi`, `hacmi`: the noun drops a vowel (`isim`), which a 1st-person possessive never does.
+            return !"aeıioöuü".contains(noun.dropLast().last ?? "a")
+        }
     }
 
     // MARK: - Vowel Harmony Helpers

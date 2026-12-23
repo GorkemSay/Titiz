@@ -501,3 +501,16 @@ Target gates (from `SPEC.md` Phase 2):
 - **Tests:** 7 known failures now pass; 18 regression cases added.
 - **Verification:** `swift test` — Passed (77 / 77 tests in 13 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.062 ms`). Baseline updated.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 7 — Real Words Ending in `-m` Are No Longer Split as Questions
+
+- **Implemented Changes (`QuestionCliticSplitter.swift`, `SpellingEngine.swift`):**
+  - `ölçümüdür`, `yirmidir`, `resmiydi`, `ismiydi`, `bölümüyse` and similar words stay whole. Previously only the complete form was looked up, and forms with a copula are too rare to be found.
+  - The splitter now removes the copula and checks the remaining word. It is a real `-m` word if it or its noun takes a plural (`ölçümler`, `yirmiler`) and is common enough. A stem fused with the question particle does not (`geldimler`, `hastamlar`), so `geldimi`, `varmı`, `hastamısın`, `okulmuydu` still split.
+  - `Çift Mod` applies the same check to restored words (`olcumudur -> ölçümüdür`).
+  - **Still open:** rare `-m` words that the frequency table lacks may still be split; `burdamıydılar` is still not split.
+- **Word-list check** (801 generated `-m` forms, not all of them real words; 97 common stems with a fused particle): `Yazım` splits with `-dır` `642 -> 147`; most of the remaining ones are first-person forms such as `hayatımı`, where splitting is reasonable. Correct splits of the 97 stems are unchanged for every ending.
+- **Held-out (`test` half):** lines of correct text changed: `Yazım` `2.48% -> 2.46%`, `Çift Mod` `2.64% -> 2.62%`. All other scores unchanged.
+- **Tests:** 3 known failures now pass; 17 regression cases added.
+- **Verification:** `swift test` — Passed (77 / 77 tests in 13 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.202 ms`). Baseline updated.
+- `SPEC.md` — Verified present and unmodified.

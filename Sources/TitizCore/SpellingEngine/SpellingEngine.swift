@@ -207,7 +207,12 @@ public struct SpellingEngine: Sendable {
                         continue
                     } else if enableJointDeasciify,
                               let priorCharEdit,
-                              frequencyTable.unigramLog10(TurkishLocale.lowercased(token.text)) <= -7.5 {
+                              frequencyTable.unigramLog10(TurkishLocale.lowercased(token.text)) <= -7.5,
+                              !QuestionCliticSplitter.isInflectedMWord(
+                                  TurkishLocale.lowercased(token.text),
+                                  dictionary: dictionary,
+                                  frequencyTable: frequencyTable
+                              ) {
                         var revertedSentence = normalizedText
                         let prefixLength = normalizedText.distance(from: normalizedText.startIndex, to: token.range.lowerBound)
                         revertedSentence.replaceSubrange(token.range, with: priorCharEdit.original)
