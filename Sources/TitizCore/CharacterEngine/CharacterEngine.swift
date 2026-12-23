@@ -217,7 +217,7 @@ public struct CharacterEngine: Sendable {
                 return lhs.candidate < rhs.candidate
             }
 
-            guard let bestAlt = rankedAlternatives.first else { continue }
+            guard var bestAlt = rankedAlternatives.first else { continue }
             let secondScore = rankedAlternatives.count > 1 ? rankedAlternatives[1].score : -Double.greatestFiniteMagnitude
 
             let isEnglishWord = !asciiFoldedTurkishEntities.contains(item.stem) && (
@@ -277,7 +277,12 @@ public struct CharacterEngine: Sendable {
             } else {
                 // Original invalid, 2+ valid Turkish candidates, not in English wordlist
                 let marginOverRunnerUp = bestAlt.score - secondScore
-                if marginOverRunnerUp >= config.runnerUpMargin {
+                if let attested = bestByAttestedPrefix(rankedAlternatives.map(\.candidate)),
+                   let match = rankedAlternatives.first(where: { $0.candidate == attested }) {
+                    bestAlt = match
+                    shouldApply = true
+                    computedConfidence = 0.80
+                } else if marginOverRunnerUp >= config.runnerUpMargin {
                     shouldApply = true
                     computedConfidence = sigmoidConfidence(marginOverRunnerUp + 0.6)
                 }
@@ -285,7 +290,7 @@ public struct CharacterEngine: Sendable {
 
             if shouldApply {
                 updatedStems[tokenIdx] = bestAlt.candidate
-                let alts = rankedAlternatives.dropFirst().map(\.candidate) + [item.stem]
+                let alts = rankedAlternatives.map(\.candidate).filter { $0 != bestAlt.candidate } + [item.stem]
                 appliedDrafts[tokenIdx] = AppliedEditDraft(
                     origin: .character,
                     ruleID: "char.bucket2",
@@ -426,6 +431,31 @@ public struct CharacterEngine: Sendable {
             edits: edits,
             ambiguousSuggestions: ambiguousSuggestions
         )
+    }
+
+    /// Picks between long inflected forms that are all missing from the frequency table by comparing their
+    /// longest attested beginnings (`sıkıştırıyor` over `sikiştiriyor` for `sikistiriyorum`).
+    ///
+    /// Returns `nil` when any candidate is attested itself or the evidence does not clearly favor one.
+    private func bestByAttestedPrefix(_ candidates: [String]) -> String? {
+        let minimumPrefixLength = 5
+        let requiredMargin = 1.0
+        let floor = TurkishFrequencyTable.unseenUnigramLog10
+
+        guard candidates.count > 1,
+              let length = candidates.first?.count,
+              length > minimumPrefixLength,
+              candidates.allSatisfy({ frequencyTable.unigramLog10($0) <= floor })
+        else { return nil }
+
+        for prefixLength in stride(from: length - 1, through: minimumPrefixLength, by: -1) {
+            let ranked = candidates
+                .map { (candidate: $0, score: frequencyTable.unigramLog10(String($0.prefix(prefixLength)))) }
+                .sorted { $0.score > $1.score }
+            guard ranked[0].score > floor else { continue }
+            return ranked[0].score - ranked[1].score >= requiredMargin ? ranked[0].candidate : nil
+        }
+        return nil
     }
 
     // MARK: - Private Context Helpers

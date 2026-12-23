@@ -213,8 +213,9 @@ public enum CandidateGenerator {
         // 0-flip GPA prediction and vowel-harmony templates seeded from existing Turkish vowels
         appendIfNew(gpaChars)
 
-        let hasExistingFront = chars.contains { frontVowels.contains($0) }
-        let hasExistingBack = chars.contains { backVowels.contains($0) }
+        // ASCII `i`, `o` and `u` may stand for either vowel class, so only the other vowels are evidence.
+        let hasExistingFront = chars.contains { oneWayMap[$0] == nil && frontVowels.contains($0) }
+        let hasExistingBack = chars.contains { oneWayMap[$0] == nil && backVowels.contains($0) }
         let frontBase = applyHarmony(base: gpaChars, orig: chars, mutableIndices: mutableIndices, front: true)
         let backBase = applyHarmony(base: gpaChars, orig: chars, mutableIndices: mutableIndices, front: false)
 

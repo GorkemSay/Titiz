@@ -430,3 +430,13 @@ Target gates (from `SPEC.md` Phase 2):
 - **Baseline (`test` half):** recall `94.95%`, precision `98.61%`, exact sentences `80.33%`, correct Turkish corrupted `0.188%`, English corrupted `0.004%`, suggestions `10.51` per 100 words, foreign names damaged `0.77%`, Turkish names missed `25.12%`.
 - **Verification:** `swift test` — Passed (60 / 60 tests in 11 suites). `TitizEval --enforce-gates` — Passed ALL gates. `scripts/heldout-eval.py` rerun reproduces the baseline exactly.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 1 — Long-Word Vowel Evidence
+
+- **Implemented Changes (`CandidateGenerator.swift`, `CharacterEngine.swift`, `TurkishFrequencyTable.swift`):**
+  - Words with more than 7 convertible letters no longer treat ASCII `i`, `o`, `u` as proof of a vowel class; only vowels that cannot change (`a`, `e`, `ı`, `ö`, `ü`, …) count. Previously the back-vowel spelling was never tried, so `sikistirilmis` became the vulgar `sikiştirilmiş`.
+  - When every candidate for a non-English, invalid original is missing from `tr_freq.bin`, the engine compares their longest attested beginnings (`sıkıştırıyor` over `sikiştiriyor`) before falling back to the GPA score.
+  - Added 7 regression cases; all 11 step-1 cases pass.
+- **Held-out (`test` half):** recall `94.95% -> 95.05%`, precision `98.61% -> 98.64%`, exact sentences `80.33% -> 80.69%`, corruption unchanged. Suggestions rose `10.512 -> 10.517` per 100 words (an extra suggestion on `sunucusunu`; text unchanged), accepted until step 11.
+- **Verification:** `swift test` — Passed (60 / 60 tests). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 7.260 ms`). Baseline updated.
+- `SPEC.md` — Verified present and unmodified.

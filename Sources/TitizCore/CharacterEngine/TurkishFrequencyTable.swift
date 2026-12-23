@@ -13,7 +13,7 @@ public struct TurkishFrequencyTable: Sendable {
 
     private static let unigramMinLog10 = -8.0
     private static let unigramMaxLog10 = -1.0
-    private static let unseenUnigramLog10 = -8.2
+    static let unseenUnigramLog10 = -8.2
     private static let bigramMinLog10 = -6.0
     private static let bigramMaxLog10 = 0.0
 
