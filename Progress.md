@@ -448,6 +448,6 @@ Target gates (from `SPEC.md` Phase 2):
   - Added `Asana`, `Cupra`, `Dali`, `Durer`, `Juri`, `Kirk`, `Mac`, `Ozu`, `Pence` to Tier 2B (`748 -> 757`): protected mid-sentence, before an apostrophe or next to a cue word, never at a plain sentence start (`Kirk kisi -> Kırk kişi`).
   - Overriding an English word that is also valid Turkish now needs a candidate of at least `-6.0` log10, as already required for invalid originals (`Asana` no longer becomes `Aşana`).
   - **Trade-off:** capitalized `Mac` meaning `Maç` inside a sentence or heading (`Canli Mac Sonuclari`) and `Tus` meaning `Tuş` now stay ASCII.
-- **Held-out (`test` half):** precision `98.64% -> 99.03%`, exact sentences `80.69% -> 81.77%`, correct Turkish corrupted `0.188% -> 0.015%`, combined-mode changes to correct text `4.12% -> 2.86%`, recall `95.047% -> 95.040%`. Foreign names damaged `0.77% -> 0.36%` (13 -> 6); on a fresh list of 480 names not used for tuning, 7 -> 2.
+- **Held-out (`test` half):** precision `98.64% -> 99.03%`, exact sentences `80.69% -> 81.77%`, correct Turkish corrupted `0.188% -> 0.015%`, combined-mode changes to correct text `4.12% -> 2.86%`, recall `95.047% -> 95.040%`. Foreign names damaged `0.77% -> 0.30%` (13 -> 5); on a fresh list of 480 names not used for tuning, 7 -> 2.
 - **Verification:** `swift test` — Passed (61 / 61 tests). `TitizEval --enforce-gates` — Passed ALL gates. Baseline updated.
 - `SPEC.md` — Verified present and unmodified.
