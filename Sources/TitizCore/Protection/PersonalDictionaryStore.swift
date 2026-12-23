@@ -139,6 +139,7 @@ public final class PersonalDictionaryStore: @unchecked Sendable {
     private let storageURL: URL?
     private var storedEntries: [PersonalDictionaryEntry]
     private var compiledSnapshot: PersonalDictionarySnapshot
+    private var issue: StorageIssue?
 
     /// Default storage location under the current user's Application Support directory.
     public static func defaultStorageURL(fileManager: FileManager = .default) -> URL {
@@ -164,9 +165,23 @@ public final class PersonalDictionaryStore: @unchecked Sendable {
         return store
     }
 
-    /// Convenience factory for shared app runtime usage, falling back to an empty store if disk read fails.
-    public static func loadDefaultOrEmpty() -> PersonalDictionaryStore {
-        (try? load(from: defaultStorageURL())) ?? PersonalDictionaryStore(storageURL: defaultStorageURL())
+    /// Opens the store for app use. A damaged file is backed up and its readable entries are kept; a file that
+    /// cannot be read at all is never overwritten. `storageIssue` reports either case.
+    public static func open(at storageURL: URL = defaultStorageURL()) -> PersonalDictionaryStore {
+        let store = PersonalDictionaryStore(storageURL: storageURL)
+        do {
+            try store.reload()
+        } catch {
+            store.recover(from: storageURL)
+        }
+        return store
+    }
+
+    /// Set when the stored file could not be loaded normally.
+    public var storageIssue: StorageIssue? {
+        lock.lock()
+        defer { lock.unlock() }
+        return issue
     }
 
     public var entries: [PersonalDictionaryEntry] {
@@ -199,10 +214,7 @@ public final class PersonalDictionaryStore: @unchecked Sendable {
             return storedEntries[existingIdx]
         }
 
-        storedEntries.append(entry)
-        storedEntries = Self.deduplicate(storedEntries)
-        compiledSnapshot = PersonalDictionarySnapshot(entries: storedEntries)
-        try persistLocked()
+        try commitLocked(Self.deduplicate(storedEntries + [entry]))
         return entry
     }
 
@@ -211,12 +223,10 @@ public final class PersonalDictionaryStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        let beforeCount = storedEntries.count
-        storedEntries.removeAll { $0.id == id }
-        guard storedEntries.count != beforeCount else { return }
+        let remaining = storedEntries.filter { $0.id != id }
+        guard remaining.count != storedEntries.count else { return }
 
-        compiledSnapshot = PersonalDictionarySnapshot(entries: storedEntries)
-        try persistLocked()
+        try commitLocked(remaining)
     }
 
     /// Removes entries matching `term` (exact NFC normalized match) and persists immediately.
@@ -227,12 +237,10 @@ public final class PersonalDictionaryStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        let beforeCount = storedEntries.count
-        storedEntries.removeAll { $0.term == normalizedTerm }
-        guard storedEntries.count != beforeCount else { return }
+        let remaining = storedEntries.filter { $0.term != normalizedTerm }
+        guard remaining.count != storedEntries.count else { return }
 
-        compiledSnapshot = PersonalDictionarySnapshot(entries: storedEntries)
-        try persistLocked()
+        try commitLocked(remaining)
     }
 
     /// Replaces the entire dictionary with `entries` and persists immediately.
@@ -240,9 +248,7 @@ public final class PersonalDictionaryStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        storedEntries = Self.deduplicate(entries)
-        compiledSnapshot = PersonalDictionarySnapshot(entries: storedEntries)
-        try persistLocked()
+        try commitLocked(Self.deduplicate(entries))
     }
 
     /// Reloads entries from `storageURL` (if present on disk) and updates the snapshot immediately.
@@ -260,11 +266,64 @@ public final class PersonalDictionaryStore: @unchecked Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let payload = try decoder.decode(PersistedPayload.self, from: data)
+        issue = nil
         storedEntries = Self.deduplicate(payload.entries)
         compiledSnapshot = PersonalDictionarySnapshot(entries: storedEntries)
     }
 
     // MARK: - Private Helpers
+
+    private func recover(from storageURL: URL) {
+        lock.lock()
+        defer { lock.unlock() }
+
+        guard let data = try? Data(contentsOf: storageURL),
+              let backup = try? StorageRecovery.backUp(storageURL) else {
+            issue = .inaccessible
+            return
+        }
+        let recovered = Self.deduplicate(Self.salvageEntries(from: data))
+        storedEntries = recovered
+        compiledSnapshot = PersonalDictionarySnapshot(entries: recovered)
+        issue = .recovered(backup: backup, recoveredCount: recovered.count)
+        try? persistLocked(recovered)
+    }
+
+    /// Reads whatever entries it can from a damaged file, even when the JSON itself is broken.
+    static func salvageEntries(from data: Data) -> [PersonalDictionaryEntry] {
+        struct LooseEntry: Decodable {
+            let term: String
+            let isCaseSensitive: Bool?
+        }
+        struct LoosePayload: Decodable {
+            let entries: [LossyElement<LooseEntry>]
+        }
+
+        if let payload = try? JSONDecoder().decode(LoosePayload.self, from: data) {
+            return payload.entries.compactMap(\.value).map {
+                PersonalDictionaryEntry(term: $0.term, isCaseSensitive: $0.isCaseSensitive ?? true)
+            }
+        }
+
+        // Broken JSON (a missing comma, a truncated file): read each `{ … }` object on its own.
+        return String(decoding: data, as: UTF8.self)
+            .split(separator: "{")
+            .compactMap { object in
+                guard let match = object.firstMatch(of: #/"term"\s*:\s*("(?:[^"\\]|\\.)*")/#),
+                      let term = try? JSONDecoder().decode(String.self, from: Data(match.1.utf8)),
+                      !term.contains("\u{FFFD}")
+                else { return nil }
+                let isFolded = object.contains(#/"isCaseSensitive"\s*:\s*false/#)
+                return PersonalDictionaryEntry(term: term, isCaseSensitive: !isFolded)
+            }
+    }
+
+    /// Saves `entries` first, so the terms in memory never differ from the ones on disk.
+    private func commitLocked(_ entries: [PersonalDictionaryEntry]) throws {
+        try persistLocked(entries)
+        storedEntries = entries
+        compiledSnapshot = PersonalDictionarySnapshot(entries: entries)
+    }
 
     static func normalizeTerm(_ raw: String) -> String {
         let trimmed = raw
@@ -306,12 +365,13 @@ public final class PersonalDictionaryStore: @unchecked Sendable {
         return result
     }
 
-    private func persistLocked() throws {
+    private func persistLocked(_ entries: [PersonalDictionaryEntry]) throws {
         guard let storageURL else { return }
+        guard issue != .inaccessible else { throw StorageError.wouldOverwriteUnreadableFile }
         let directory = storageURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        let payload = PersistedPayload(schemaVersion: "1.0.0", entries: storedEntries)
+        let payload = PersistedPayload(schemaVersion: "1.0.0", entries: entries)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601

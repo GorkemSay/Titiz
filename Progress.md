@@ -474,3 +474,16 @@ Target gates (from `SPEC.md` Phase 2):
 - **Tests (`EditorStateTests.swift`, `Package.swift`):** the test target now also depends on `TitizApp`. Added 9 tests using in-memory stores only; 7 of them fail against the previous code.
 - **Verification:** `swift test` — Passed (70 / 70 tests in 12 suites). `TitizEval --enforce-gates` — Passed ALL gates. Held-out scores identical to the baseline (engine unchanged). Release `TitizApp` launches.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 5 — Damaged Files Are Backed Up, Never Wiped
+
+- **Implemented Changes (`StorageRecovery.swift`, `PersonalDictionaryStore.swift`, `HistoryStore.swift`, `TitizAppState.swift`, `MainPopoverView.swift`):**
+  - `loadDefaultOrEmpty()` is replaced by `open(at:)`. Previously an unreadable `personal_dictionary.json` or `history.json` was treated as empty and overwritten by the next change.
+  - A damaged file is first copied to `<name>.unreadable-<timestamp>.json`; every entry that can still be read is kept, for the dictionary even when the JSON is broken or cut off.
+  - A file that cannot be read or backed up is never written to; saving reports an error instead.
+  - The popover shows a warning with `Yedeği Göster` and `Kapat` until dismissed.
+  - Personal Dictionary changes are saved before they take effect, so memory and disk cannot differ after a failed save.
+  - Clearing the history also deletes backups of a damaged history file, since they contain the user's texts.
+- **Tests:** added 7 tests (`StorageRecoveryTests.swift`) using temporary directories only.
+- **Verification:** `swift test` — Passed (77 / 77 tests in 13 suites). Held-out scores identical to the baseline. `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 ≈ 8.0 ms`, same as the previous commit in alternating runs; one earlier run under load measured `10.5 ms`).
+- `SPEC.md` — Verified present and unmodified.

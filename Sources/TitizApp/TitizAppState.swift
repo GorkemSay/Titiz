@@ -16,6 +16,29 @@ enum PopoverSubpanel: Equatable {
     case settings
 }
 
+/// A stored file that could not be loaded normally, phrased for the user.
+struct StorageWarning: Equatable, Identifiable {
+    let name: String
+    let message: String
+    let backup: URL?
+
+    var id: String { name }
+
+    init?(name: String, issue: StorageIssue?) {
+        guard let issue else { return nil }
+        self.name = name
+        switch issue {
+        case let .recovered(backup, count):
+            self.backup = backup
+            let recovered = count == 0 ? "Hiçbir kayıt kurtarılamadı" : "\(count) kayıt kurtarıldı"
+            message = "\(name) dosyası bozulmuş. \(recovered); eski dosyanın yedeği saklandı."
+        case .inaccessible:
+            backup = nil
+            message = "\(name) dosyası okunamıyor. Dosyaya dokunulmadı; yeni kayıtlar saklanamaz."
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class TitizAppState {
@@ -39,6 +62,8 @@ final class TitizAppState {
     var personalEntries: [PersonalDictionaryEntry] = []
     var historyEntries: [HistoryEntry] = []
     var statusNotice: String?
+    /// Problems found with the stored files at launch, shown until the user dismisses them.
+    var storageWarnings: [StorageWarning] = []
     var updateState: AppUpdateState = .idle
 
     /// A manual decision about one highlight, kept so it survives a re-evaluation.
@@ -64,13 +89,26 @@ final class TitizAppState {
     private var updateTask: Task<Void, Never>?
 
     init(
-        engine: TitizEngine = TitizEngine(personalDictionaryStore: PersonalDictionaryStore.loadDefaultOrEmpty()),
-        historyStore: HistoryStore = HistoryStore.loadDefaultOrEmpty()
+        engine: TitizEngine = TitizEngine(personalDictionaryStore: PersonalDictionaryStore.open()),
+        historyStore: HistoryStore = HistoryStore.open()
     ) {
         self.engine = engine
         self.historyStore = historyStore
         self.personalEntries = engine.personalDictionaryStore.entries
         self.historyEntries = historyStore.entries
+        self.storageWarnings = [
+            StorageWarning(name: "Kişisel Sözlük", issue: engine.personalDictionaryStore.storageIssue),
+            StorageWarning(name: "Geçmiş", issue: historyStore.storageIssue)
+        ].compactMap { $0 }
+    }
+
+    func dismissStorageWarning(_ warning: StorageWarning) {
+        storageWarnings.removeAll { $0 == warning }
+    }
+
+    func showBackup(of warning: StorageWarning) {
+        guard let backup = warning.backup else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([backup])
     }
 
     /// Trimmed phrase currently highlighted by the user in the editor (if valid for "Bu adı hep koru").

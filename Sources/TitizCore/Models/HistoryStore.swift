@@ -41,6 +41,7 @@ public final class HistoryStore: @unchecked Sendable {
     private let lock = NSLock()
     private let storageURL: URL?
     private var storedEntries: [HistoryEntry]
+    private var issue: StorageIssue?
 
     public static func defaultStorageURL(fileManager: FileManager = .default) -> URL {
         let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -61,8 +62,23 @@ public final class HistoryStore: @unchecked Sendable {
         return store
     }
 
-    public static func loadDefaultOrEmpty() -> HistoryStore {
-        (try? load(from: defaultStorageURL())) ?? HistoryStore(storageURL: defaultStorageURL())
+    /// Opens the store for app use. A damaged file is backed up and its readable entries are kept; a file that
+    /// cannot be read at all is never overwritten. `storageIssue` reports either case.
+    public static func open(at storageURL: URL = defaultStorageURL()) -> HistoryStore {
+        let store = HistoryStore(storageURL: storageURL)
+        do {
+            try store.reload()
+        } catch {
+            store.recover(from: storageURL)
+        }
+        return store
+    }
+
+    /// Set when the stored file could not be loaded normally.
+    public var storageIssue: StorageIssue? {
+        lock.lock()
+        defer { lock.unlock() }
+        return issue
     }
 
     public var entries: [HistoryEntry] {
@@ -102,12 +118,16 @@ public final class HistoryStore: @unchecked Sendable {
         return entry
     }
 
+    /// Deletes the whole history, including backups of a damaged file, which hold the user's texts too.
     public func clear() throws {
         lock.lock()
         defer { lock.unlock() }
 
         storedEntries = []
         try persistLocked()
+        if let storageURL {
+            try StorageRecovery.removeBackups(of: storageURL)
+        }
     }
 
     public func reload() throws {
@@ -123,11 +143,34 @@ public final class HistoryStore: @unchecked Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let payload = try decoder.decode(PersistedPayload.self, from: data)
+        issue = nil
         storedEntries = Array(payload.entries.prefix(Self.maxEntries))
+    }
+
+    private func recover(from storageURL: URL) {
+        struct LossyPayload: Decodable {
+            let entries: [LossyElement<HistoryEntry>]
+        }
+
+        lock.lock()
+        defer { lock.unlock() }
+
+        guard let data = try? Data(contentsOf: storageURL),
+              let backup = try? StorageRecovery.backUp(storageURL) else {
+            issue = .inaccessible
+            return
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let payload = try? decoder.decode(LossyPayload.self, from: data)
+        storedEntries = Array((payload?.entries.compactMap(\.value) ?? []).prefix(Self.maxEntries))
+        issue = .recovered(backup: backup, recoveredCount: storedEntries.count)
+        try? persistLocked()
     }
 
     private func persistLocked() throws {
         guard let storageURL else { return }
+        guard issue != .inaccessible else { throw StorageError.wouldOverwriteUnreadableFile }
         let dir = storageURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 

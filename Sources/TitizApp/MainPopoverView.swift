@@ -108,6 +108,28 @@ struct MainPopoverView: View {
         }
         .titizSurfaceCard(cornerRadius: 12)
 
+        ForEach(state.storageWarnings) { warning in
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label(warning.message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 6)
+
+                if warning.backup != nil {
+                    Button("Yedeği Göster") {
+                        state.showBackup(of: warning)
+                    }
+                }
+                Button("Kapat") {
+                    state.dismissStorageWarning(warning)
+                }
+            }
+            .controlSize(.small)
+            .padding(10)
+            .titizSurfaceCard(cornerRadius: 10)
+        }
+
         if let notice = state.statusNotice {
             Text(notice)
                 .font(.caption)
