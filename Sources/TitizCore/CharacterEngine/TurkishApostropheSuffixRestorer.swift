@@ -5,13 +5,34 @@ import Foundation
 /// `Aralik'in -> Aralık'ın`, `Ataturk'u -> Atatürk'ü`, `Eylul'un -> Eylül'ün`).
 ///
 /// Foreign/English stems (`Apple'da`, `Docker'dan`, `GitHub'ta`, `iPhone'u`, `Intel'den`, `Netflix'in`),
-/// Tier 0 structural spans, Tier 1 Personal Dictionary entries, and Tier 3 multi-word entities are never touched.
+/// Tier 0 structural spans other than numbers (`3'uncu -> 3'üncü`, `2024'un -> 2024'ün`), Tier 1 Personal Dictionary entries, and Tier 3 multi-word entities are never touched.
 public enum TurkishApostropheSuffixRestorer {
     private enum VowelHarmonyClass {
         case frontUnrounded // e, i
         case backUnrounded  // a, ı
         case backRounded    // o, u
         case frontRounded   // ö, ü
+
+        init?(vowel: Character) {
+            switch vowel {
+            case "e", "i": self = .frontUnrounded
+            case "a", "ı": self = .backUnrounded
+            case "o", "u": self = .backRounded
+            case "ö", "ü": self = .frontRounded
+            default: return nil
+            }
+        }
+
+        var isFront: Bool { self == .frontUnrounded || self == .frontRounded }
+
+        var highVowel: Character {
+            switch self {
+            case .frontUnrounded: return "i"
+            case .backUnrounded: return "ı"
+            case .backRounded: return "u"
+            case .frontRounded: return "ü"
+            }
+        }
     }
 
     /// Canonical Turkish proper nouns without diacritics that may be absent from `tr_TR.dic`
@@ -38,39 +59,12 @@ public enum TurkishApostropheSuffixRestorer {
         "kontrol": .frontRounded,
         "sembol": .frontRounded,
         "rol": .frontRounded,
-        "gol": .frontRounded
-    ]
-
-    /// Strictly one-way ASCII -> Turkish suffix mappings for back-unrounded stems (`a, ı`).
-    private static let backUnroundedSuffixMap: [String: String] = [
-        "i": "ı", "yi": "yı", "si": "sı",
-        "in": "ın", "nin": "nın",
-        "im": "ım", "imiz": "ımız", "iniz": "ınız",
-        "li": "lı", "lik": "lık", "siz": "sız",
-        "dir": "dır", "tir": "tır", "mis": "mış",
-        "ini": "ını", "ina": "ına", "inda": "ında", "indan": "ından",
-        "sini": "sını", "sina": "sına", "sinda": "sında", "sindan": "sından",
-        "lari": "ları", "larin": "ların", "larini": "larını", "larina": "larına"
-    ]
-
-    /// Strictly one-way ASCII -> Turkish suffix mappings for front-rounded stems (`ö, ü`).
-    private static let frontRoundedSuffixMap: [String: String] = [
-        "u": "ü", "yu": "yü", "su": "sü",
-        "un": "ün", "nun": "nün",
-        "um": "üm", "umuz": "ümüz", "unuz": "ünüz",
-        "lu": "lü", "luk": "lük", "suz": "süz",
-        "dur": "dür", "tur": "tür", "mus": "müş",
-        "unu": "ünü", "sunu": "sünü"
-    ]
-
-    /// Strictly one-way ASCII -> Turkish suffix mappings for front-unrounded stems (`e, i`).
-    private static let frontUnroundedSuffixMap: [String: String] = [
-        "mis": "miş"
-    ]
-
-    /// Strictly one-way ASCII -> Turkish suffix mappings for back-rounded stems (`o, u`).
-    private static let backRoundedSuffixMap: [String: String] = [
-        "mus": "muş"
+        "gol": .frontRounded,
+        "ihtimal": .frontUnrounded, "istiklal": .frontUnrounded, "hilal": .frontUnrounded,
+        "kemal": .frontUnrounded, "cemal": .frontUnrounded, "celal": .frontUnrounded,
+        "bilal": .frontUnrounded, "nihal": .frontUnrounded, "zuhal": .frontUnrounded,
+        "iclal": .frontUnrounded, "meral": .frontUnrounded, "nepal": .frontUnrounded,
+        "senegal": .frontUnrounded, "resul": .frontRounded, "kabul": .frontRounded
     ]
 
     /// Returns a restored Turkish suffix if `token` is an apostrophe-inflected confirmed Turkish stem
@@ -93,7 +87,10 @@ public enum TurkishApostropheSuffixRestorer {
         // Never mutate suffixes on Tier 0 structural spans, Tier 1 Personal Dictionary, or Tier 3 multi-word entities.
         if let protection = token.protection {
             switch protection.tier {
-            case .tier0Structural, .tier1PersonalDictionary, .tier3MultiWordEntity:
+            case .tier0Structural:
+                guard let numeral = TurkishNumeralReading.lastWord(of: finalStem) else { return nil }
+                return restored(suffix, after: numeral)
+            case .tier1PersonalDictionary, .tier3MultiWordEntity:
                 return nil
             case .tier2BCollidingEntity:
                 if protection.reason == "Foreign stem with Turkish apostrophe suffix" {
@@ -108,29 +105,88 @@ public enum TurkishApostropheSuffixRestorer {
             return nil
         }
 
-        guard let harmony = harmonyClass(for: finalStem) else {
-            return nil
-        }
-
-        let candidate: String?
-        switch harmony {
-        case .backUnrounded:
-            candidate = backUnroundedSuffixMap[suffix]
-        case .frontRounded:
-            candidate = frontRoundedSuffixMap[suffix]
-        case .frontUnrounded:
-            candidate = frontUnroundedSuffixMap[suffix]
-        case .backRounded:
-            candidate = backRoundedSuffixMap[suffix]
-        }
-
-        guard let restored = candidate, restored != suffix else {
-            return nil
-        }
-        return restored
+        return restored(suffix, after: finalStem)
     }
 
     // MARK: - Private Helpers
+
+    private static func restored(_ suffix: String, after word: String) -> String? {
+        guard let harmony = harmonyClass(for: word), let last = TurkishLocale.lowercased(word).last else {
+            return nil
+        }
+        let isVoiceless = "fstkçşhp".contains(last)
+        guard let result = parse(suffix[...], slot: 0, harmony: harmony, isAfterVoiceless: isVoiceless),
+              result != suffix else {
+            return nil
+        }
+        return result
+    }
+
+    /// Turkish suffixes in the order they attach; every slot is optional.
+    ///
+    /// `I` is `ı/i/u/ü` and `A` is `a/e`, both chosen by vowel harmony. `C` is `c/ç`, chosen by the preceding
+    /// sound. Other letters stand for themselves, including the fixed vowels of `ki` and `ken`.
+    private static let suffixSlots: [[String]] = [
+        ["IncI", "ncI", "lI", "lIk", "lIğ", "sIz", "CI", "CA"],
+        ["lAr"],
+        ["I", "sI", "Im", "In", "m", "n", "ImIz", "InIz", "mIz", "nIz"],
+        ["I", "yI", "nI", "A", "yA", "nA", "dA", "tA", "ndA", "dAn", "tAn", "ndAn", "In", "nIn", "lA", "ylA"],
+        ["ki"],
+        ["lAr"],
+        ["I", "nI", "yI", "A", "nA", "yA", "dA", "ndA", "dAn", "ndAn", "In", "nIn", "lA", "ylA"],
+        [
+            "dIr", "tIr", "dIrlAr", "tIrlAr", "ken", "yken",
+            "dI", "tI", "ydI", "dIm", "tIm", "ydIm", "dIn", "tIn", "ydIn", "dIk", "tIk", "ydIk",
+            "dInIz", "tInIz", "ydInIz", "dIlAr", "tIlAr", "ydIlAr",
+            "mIş", "ymIş", "mIşIm", "ymIşIm", "mIşsIn", "ymIşsIn", "mIşIz", "ymIşIz", "mIşlAr", "ymIşlAr",
+            "mIştIr", "ymIştIr",
+            "sA", "ysA", "sAm", "ysAm", "sAn", "ysAn", "sAk", "ysAk", "sAnIz", "ysAnIz", "sAlAr", "ysAlAr",
+            "Im", "yIm", "sIn", "Iz", "yIz", "sInIz"
+        ]
+    ]
+
+    /// Spells `rest` with Turkish characters, or returns `nil` unless all of it is a sequence of suffixes whose
+    /// vowels agree with `harmony`. A suffix that follows another pronunciation is therefore never changed.
+    private static func parse(
+        _ rest: Substring,
+        slot: Int,
+        harmony: VowelHarmonyClass,
+        isAfterVoiceless: Bool
+    ) -> String? {
+        if rest.isEmpty { return "" }
+
+        for next in slot..<suffixSlots.count {
+            for template in suffixSlots[next] where template.count <= rest.count {
+                var current = harmony
+                var spelled = ""
+                for symbol in template {
+                    let letter: Character
+                    switch symbol {
+                    case "I":
+                        letter = current.highVowel
+                    case "A":
+                        letter = current.isFront ? "e" : "a"
+                    case "C":
+                        letter = isAfterVoiceless ? "ç" : "c"
+                    default:
+                        letter = symbol
+                    }
+                    current = VowelHarmonyClass(vowel: letter) ?? current
+                    spelled.append(letter)
+                }
+                guard rest.hasPrefix(TurkishLocale.asciiFolded(spelled)), let last = spelled.last else { continue }
+                if let tail = parse(
+                    rest.dropFirst(spelled.count),
+                    slot: next + 1,
+                    harmony: current,
+                    isAfterVoiceless: "fstkçşhp".contains(last)
+                ) {
+                    return spelled + tail
+                }
+            }
+        }
+        return nil
+    }
 
     private static func isConfirmedTurkishStem(
         _ stem: String,
@@ -157,20 +213,6 @@ public enum TurkishApostropheSuffixRestorer {
             return override
         }
 
-        for ch in lower.reversed() {
-            switch ch {
-            case "e", "i":
-                return .frontUnrounded
-            case "a", "ı":
-                return .backUnrounded
-            case "o", "u":
-                return .backRounded
-            case "ö", "ü":
-                return .frontRounded
-            default:
-                continue
-            }
-        }
-        return nil
+        return lower.reversed().lazy.compactMap(VowelHarmonyClass.init(vowel:)).first
     }
 }

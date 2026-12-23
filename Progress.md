@@ -514,3 +514,17 @@ Target gates (from `SPEC.md` Phase 2):
 - **Tests:** 3 known failures now pass; 17 regression cases added.
 - **Verification:** `swift test` — Passed (77 / 77 tests in 13 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.202 ms`). Baseline updated.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 8 — Apostrophe Suffixes Restored by Vowel Harmony, Including After Numbers
+
+- **Implemented Changes (`TurkishApostropheSuffixRestorer.swift`, new `TurkishNumeralReading.swift`):**
+  - The fixed list of about 50 suffixes is replaced by the order in which Turkish suffixes attach, spelled with vowel harmony. Chains such as `Ankara'lıların`, `Hesabı'nıza`, `Ayhan'ınki` and `İstanbul'daymış` are now restored.
+  - Suffixes after numbers follow the way the number is read: `3'üncü`, `6'ncı`, `2024'ün`, `%40'ı`, `1.500'ü`, `15.03.2024'ünde`, `10:00'un`.
+  - A suffix is changed only when all of it fits the harmony of the word before it; otherwise it stays as typed.
+  - Unchanged: suffixes after foreign names, acronyms and mixed identifiers (`Apple'in`, `iPhone'u`, `Docker'in`, `IPv6'yi`), Personal Dictionary terms and multi-word names, as `SPEC.md` requires.
+  - More words and names with a soft final `l` keep front vowels (`Kemal'in`, `Meral'in`, `Nepal'in`).
+  - **Still open:** `Ali'ymis`, because `Ali` is in the English word list, and stacked derivations such as `Uğur'cugum`.
+- **Held-out (`test` half):** recall `95.16% -> 95.51%`, exact sentences `82.06% -> 83.26%`, precision `99.028% -> 99.032%`; corruption unchanged. Probes: Turkish-name suffixes missed `57.9% -> 2.6%` (22 -> 1), number suffixes missed `81.8% -> 0%` (9 -> 0), foreign names damaged unchanged.
+- **Tests:** 4 known failures now pass; 16 regression cases added.
+- **Verification:** `swift test` — Passed (77 / 77 tests in 13 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.132 ms`). Baseline updated.
+- `SPEC.md` — Verified present and unmodified.
