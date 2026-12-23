@@ -463,3 +463,14 @@ Target gates (from `SPEC.md` Phase 2):
 - **Held-out (`test` half):** recall `95.04% -> 95.16%`, exact sentences `81.77% -> 82.06%`, precision `99.029% -> 99.028%`, correct Turkish corrupted `0.015% -> 0.016%`, English corrupted `0.004% -> 0.006%`. Turkish names missed `25.1% -> 3.4%` (52 -> 7); on a fresh list of 132 names, 46 -> 15 compared with step 1.
 - **Verification:** `swift test` — Passed (61 / 61 tests). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.003 ms`). Baseline updated.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 4 — Editor No Longer Loses Text
+
+- **Implemented Changes (`TitizAppState.swift`):**
+  - Typing in the editor always discards the saved original text. Previously it was kept when the last run had no highlights, so protecting or removing a dictionary term replaced newly typed text with the old one.
+  - The editor keeps the first original text, every run with its mode, and every manual decision (revert, alternative, accepted suggestion). A Personal Dictionary change replays them, so a term can be protected after repeated runs, a `Karakter` then `Yazım` sequence keeps both results, and manual decisions survive.
+  - Repeating a run that changes nothing no longer replaces the original text stored in the history.
+  - The confirmation notice after protecting a term is shown again; it used to be cleared by the re-evaluation.
+- **Tests (`EditorStateTests.swift`, `Package.swift`):** the test target now also depends on `TitizApp`. Added 9 tests using in-memory stores only; 7 of them fail against the previous code.
+- **Verification:** `swift test` — Passed (70 / 70 tests in 12 suites). `TitizEval --enforce-gates` — Passed ALL gates. Held-out scores identical to the baseline (engine unchanged). Release `TitizApp` launches.
+- `SPEC.md` — Verified present and unmodified.

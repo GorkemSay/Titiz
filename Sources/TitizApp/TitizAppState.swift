@@ -41,9 +41,25 @@ final class TitizAppState {
     var statusNotice: String?
     var updateState: AppUpdateState = .idle
 
-    /// Original input text captured when the user ran "Düzelt" so adding a term to the
-    /// Personal Dictionary immediately re-evaluates cleanly against the source input.
-    private var sourceTextBeforeCorrection: String?
+    /// A manual decision about one highlight, kept so it survives a re-evaluation.
+    private struct UserChoice {
+        let original: String
+        let originalLocation: Int
+        let replacement: String
+    }
+
+    /// One "Düzelt" run and the decisions the user made on its result.
+    private struct CorrectionRun {
+        let mode: CorrectionMode
+        let input: String
+        var choices: [UserChoice] = []
+    }
+
+    /// Text as the user typed it, before the first of `runs`. `nil` when the editor holds text that has not
+    /// been corrected since it was last typed in, so it must never be replaced by an older source.
+    private var sourceText: String?
+    /// Every run applied to `sourceText` so far. Personal Dictionary changes replay them from the source.
+    private var runs: [CorrectionRun] = []
     private var copyFeedbackTask: Task<Void, Never>?
     private var updateTask: Task<Void, Never>?
 
@@ -91,48 +107,111 @@ final class TitizAppState {
             ambiguousSuggestions = []
             lastElapsedMs = nil
             inspectionTarget = nil
+            forgetSource()
             return
         }
 
-        let input = text
-        sourceTextBeforeCorrection = input
+        statusNotice = nil
+        if sourceText == nil {
+            sourceText = text
+        }
+        finishEvaluation(elapsedMs: performRun(mode: selectedMode))
+    }
 
+    /// Corrects the current text once and appends the run, returning the elapsed milliseconds.
+    private func performRun(mode: CorrectionMode) -> Double {
+        let input = text
         var result: CorrectionResult!
         let duration = Self.clock.measure {
-            result = engine.correct(input, mode: selectedMode)
+            result = engine.correct(input, mode: mode)
         }
-        let elapsedMs = max(1, Int(Double(duration.components.seconds) * 1_000.0 + Double(duration.components.attoseconds) / 1e15))
-
         text = result.correctedText
         appliedEdits = result.edits
         ambiguousSuggestions = result.ambiguousSuggestions
-        lastElapsedMs = elapsedMs
-        inspectionTarget = nil
-        statusNotice = nil
+        runs.append(CorrectionRun(mode: mode, input: input))
+        return Double(duration.components.seconds) * 1_000.0 + Double(duration.components.attoseconds) / 1e15
+    }
 
-        if !result.edits.isEmpty || !result.correctedText.isEmpty {
-            _ = try? historyStore.record(
-                originalText: result.originalText,
-                correctedText: result.correctedText,
-                mode: result.mode,
-                editCount: result.edits.count,
-                elapsedMilliseconds: elapsedMs
-            )
-            historyEntries = historyStore.entries
+    private func finishEvaluation(elapsedMs: Double) {
+        let roundedMs = max(1, Int(elapsedMs))
+        lastElapsedMs = roundedMs
+        inspectionTarget = nil
+
+        // Repeating a run without any change must not replace the original text kept in the history.
+        guard let run = runs.last, runs.count == 1 || !appliedEdits.isEmpty else { return }
+        _ = try? historyStore.record(
+            originalText: run.input,
+            correctedText: text,
+            mode: run.mode,
+            editCount: appliedEdits.count,
+            elapsedMilliseconds: roundedMs
+        )
+        historyEntries = historyStore.entries
+    }
+
+    /// Re-evaluates the text after a Personal Dictionary change: replays every run from the original text
+    /// and reapplies the user's own decisions, so nothing done since the first run is lost.
+    private func reevaluate() {
+        guard let source = sourceText else {
+            runCorrection()
+            return
         }
+
+        let previousRuns = runs
+        runs = []
+        text = source
+        var elapsedMs = 0.0
+        for run in previousRuns {
+            elapsedMs += performRun(mode: run.mode)
+            for choice in run.choices {
+                reapply(choice)
+            }
+        }
+        finishEvaluation(elapsedMs: elapsedMs)
+    }
+
+    private func reapply(_ choice: UserChoice) {
+        func distance(_ range: UTF16Range) -> Int { abs(range.location - choice.originalLocation) }
+
+        let edit = appliedEdits
+            .filter { $0.original == choice.original }
+            .min { distance($0.originalRange) < distance($1.originalRange) }
+        let suggestion = ambiguousSuggestions
+            .filter { $0.original == choice.original }
+            .min { distance($0.originalRange) < distance($1.originalRange) }
+
+        if let edit, suggestion.map({ distance(edit.originalRange) <= distance($0.originalRange) }) ?? true {
+            if choice.replacement == edit.original {
+                revertEdit(edit)
+            } else if choice.replacement != edit.replacement {
+                applyAlternative(choice.replacement, for: edit)
+            }
+        } else if let suggestion {
+            applySuggestionCandidate(choice.replacement, for: suggestion)
+        }
+    }
+
+    private func recordChoice(original: String, at originalRange: UTF16Range, replacement: String) {
+        guard !runs.isEmpty else { return }
+        runs[runs.count - 1].choices.append(
+            UserChoice(original: original, originalLocation: originalRange.location, replacement: replacement)
+        )
     }
 
     /// Called when the user edits text directly inside the editor; invalidates stale highlights.
     func handleManualTextChange(_ updated: String) {
         guard updated != text else { return }
         text = updated
-        if !appliedEdits.isEmpty || !ambiguousSuggestions.isEmpty || inspectionTarget != nil {
-            appliedEdits = []
-            ambiguousSuggestions = []
-            inspectionTarget = nil
-            sourceTextBeforeCorrection = nil
-        }
+        appliedEdits = []
+        ambiguousSuggestions = []
+        inspectionTarget = nil
         lastElapsedMs = nil
+        forgetSource()
+    }
+
+    private func forgetSource() {
+        sourceText = nil
+        runs = []
     }
 
     /// Reverts a single applied edit independently back to its original text.
@@ -140,6 +219,7 @@ final class TitizAppState {
         guard replaceUTF16Range(edit.correctedRange, expectedSlice: edit.replacement, with: edit.original) else {
             return
         }
+        recordChoice(original: edit.original, at: edit.originalRange, replacement: edit.original)
         let delta = edit.original.utf16.count - edit.replacement.utf16.count
         appliedEdits.removeAll { $0.id == edit.id }
         shiftHighlights(afterUTF16Location: edit.correctedRange.upperBound, by: delta)
@@ -151,6 +231,7 @@ final class TitizAppState {
         guard replaceUTF16Range(edit.correctedRange, expectedSlice: edit.replacement, with: candidate) else {
             return
         }
+        recordChoice(original: edit.original, at: edit.originalRange, replacement: candidate)
         let delta = candidate.utf16.count - edit.replacement.utf16.count
         let oldUpper = edit.correctedRange.upperBound
 
@@ -180,6 +261,7 @@ final class TitizAppState {
         guard replaceUTF16Range(suggestion.correctedRange, expectedSlice: suggestion.original, with: candidate) else {
             return
         }
+        recordChoice(original: suggestion.original, at: suggestion.originalRange, replacement: candidate)
         let delta = candidate.utf16.count - suggestion.original.utf16.count
         let oldUpper = suggestion.correctedRange.upperBound
 
@@ -215,18 +297,11 @@ final class TitizAppState {
             try engine.personalDictionaryStore.add(term: trimmed, isCaseSensitive: isCaseSensitive)
             personalEntries = engine.personalDictionaryStore.entries
             inspectionTarget = nil
-            statusNotice = "“\(trimmed)” Kişisel Sözlük'e eklendi"
 
-            if let source = sourceTextBeforeCorrection {
-                text = source
-                runCorrection()
-            } else if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                // Re-evaluate editor text so highlights reflect current state cleanly.
-                let result = engine.correct(text, mode: selectedMode)
-                text = result.correctedText
-                appliedEdits = result.edits
-                ambiguousSuggestions = result.ambiguousSuggestions
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                reevaluate()
             }
+            statusNotice = "“\(trimmed)” Kişisel Sözlük'e eklendi"
         } catch {
             statusNotice = "Kişisel Sözlük kaydedilemedi"
         }
@@ -236,9 +311,8 @@ final class TitizAppState {
         do {
             try engine.personalDictionaryStore.remove(id: entry.id)
             personalEntries = engine.personalDictionaryStore.entries
-            if let source = sourceTextBeforeCorrection {
-                text = source
-                runCorrection()
+            if sourceText != nil {
+                reevaluate()
             }
         } catch {
             statusNotice = "Kayıt silinemedi"
@@ -265,7 +339,8 @@ final class TitizAppState {
 
     func loadFromHistory(_ entry: HistoryEntry) {
         text = entry.correctedText
-        sourceTextBeforeCorrection = entry.originalText
+        sourceText = entry.originalText
+        runs = [CorrectionRun(mode: entry.mode, input: entry.originalText)]
         selectedMode = entry.mode
         appliedEdits = []
         ambiguousSuggestions = []
@@ -281,7 +356,7 @@ final class TitizAppState {
 
     func clearEditor() {
         text = ""
-        sourceTextBeforeCorrection = nil
+        forgetSource()
         appliedEdits = []
         ambiguousSuggestions = []
         lastElapsedMs = nil

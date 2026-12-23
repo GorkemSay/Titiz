@@ -52,7 +52,7 @@ let package = Package(
         ),
         .testTarget(
             name: "TitizCoreTests",
-            dependencies: ["TitizCore", "TitizEval"],
+            dependencies: ["TitizCore", "TitizEval", "TitizApp"],
             path: "Tests/TitizCoreTests"
         )
     ],
