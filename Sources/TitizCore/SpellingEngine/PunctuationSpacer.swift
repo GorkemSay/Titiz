@@ -25,6 +25,12 @@ public enum PunctuationSpacer {
         }
     }
 
+    /// Word knowledge used to tell joined sentences (`geldi.Yarın`) from names (`com.apple.finder`, `X.509`).
+    public struct WordClassifier {
+        let isTurkish: (String) -> Bool
+        let isEnglish: (String) -> Bool
+    }
+
     private static let targetPunctuation: Set<String> = ["?", "!", ",", ".", ";", ":"]
     private static let openingBrackets: Set<String> = ["(", "["]
     private static let closingBrackets: Set<String> = [")", "]"]
@@ -33,7 +39,12 @@ public enum PunctuationSpacer {
     private static let bracketInnerOpeningChars: Set<String> = ["(", "[", "{", "\"", "'", "“", "‘"]
 
     /// Computes spacing actions keyed by token index in `tokens`.
-    public static func planSpacing(in tokens: [Token]) -> [Int: TokenSpacingRewrite] {
+    ///
+    /// Names and numbers that contain punctuation are left as typed, as judged with `words`.
+    public static func planSpacing(
+        in tokens: [Token],
+        words: WordClassifier
+    ) -> [Int: TokenSpacingRewrite] {
         var plan: [Int: TokenSpacingRewrite] = [:]
 
         for index in tokens.indices {
@@ -41,8 +52,12 @@ public enum PunctuationSpacer {
 
             if token.kind == .punctuation {
                 if targetPunctuation.contains(token.text) {
-                    let dropBefore = shouldDropWhitespaceBefore(punctuationAt: index, in: tokens)
-                    let insertAfter = shouldInsertSpaceAfter(punctuationAt: index, in: tokens)
+                    let dropBefore = shouldDropWhitespaceBefore(
+                        punctuationAt: index, in: tokens, words: words
+                    )
+                    let insertAfter = shouldInsertSpaceAfter(
+                        punctuationAt: index, in: tokens, words: words
+                    )
 
                     if dropBefore || insertAfter {
                         plan[index] = TokenSpacingRewrite(
@@ -86,11 +101,21 @@ public enum PunctuationSpacer {
 
     // MARK: - Private Rules
 
-    private static func shouldDropWhitespaceBefore(punctuationAt index: Int, in tokens: [Token]) -> Bool {
+    private static func shouldDropWhitespaceBefore(
+        punctuationAt index: Int,
+        in tokens: [Token],
+        words: WordClassifier
+    ) -> Bool {
         guard index >= 2 else { return false }
 
         let ws = tokens[index - 1]
         guard ws.kind == .whitespace, !ws.text.contains(where: \.isNewline) else {
+            return false
+        }
+
+        // Keep `ve .dic` apart: the period belongs to the next word.
+        if index + 1 < tokens.count, isContent(tokens[index + 1]),
+           isPartOfName(punctuationAt: index, in: tokens, words: words) {
             return false
         }
 
@@ -105,30 +130,111 @@ public enum PunctuationSpacer {
         }
     }
 
-    private static func shouldInsertSpaceAfter(punctuationAt index: Int, in tokens: [Token]) -> Bool {
+    private static func shouldInsertSpaceAfter(
+        punctuationAt index: Int,
+        in tokens: [Token],
+        words: WordClassifier
+    ) -> Bool {
         guard index + 1 < tokens.count else { return false }
 
         let next = tokens[index + 1]
         switch next.kind {
         case .word, .apostropheWord, .protectedSpan:
-            // Preserve compact single-letter dot abbreviations such as `e.g.` or `a.m.` if unspaced.
-            if tokens[index].text == ".",
-               index >= 1,
-               tokens[index - 1].kind == .word,
-               tokens[index - 1].text.count == 1,
-               tokens[index - 1].text.first?.isLowercase == true,
-               next.kind == .word,
-               next.text.count == 1,
-               next.text.first?.isLowercase == true {
-                return false
-            }
-            return true
+            if next.kind == .protectedSpan(.emoticon) { return false }
+            return !isPartOfName(punctuationAt: index, in: tokens, words: words)
         case .punctuation:
             // Insert space before unambiguous opening brackets/quotes (`(`, `[`, `{`, `“`, `‘`),
             // while never splitting `...`, `?!`, `."`, or `.)`.
             return unambiguousOpeningDelimiters.contains(next.text)
         case .whitespace:
             return false
+        }
+    }
+
+    /// Returns `true` when the punctuation glued onto the next token belongs to a name or number rather than
+    /// to a sentence: `T.C.`, `X.509`, `802.11n`, `1,5kg`, `com.apple.finder`, `(.dmg)`, `std::vector`.
+    private static func isPartOfName(
+        punctuationAt index: Int,
+        in tokens: [Token],
+        words: WordClassifier
+    ) -> Bool {
+        let mark = tokens[index].text
+        guard [".", ",", ";", ":"].contains(mark) else { return false }
+
+        // Nothing to separate from: start of text or an opening bracket.
+        guard index > 0, !openingBrackets.contains(tokens[index - 1].text) else { return true }
+        let left = tokens[index - 1]
+        let right = tokens[index + 1]
+
+        if left.kind == .punctuation {
+            return left.text == mark && mark != "."
+        }
+        if left.kind == .whitespace {
+            guard mark == "." else { return false }
+            guard index >= 2, isContent(tokens[index - 2]) else { return true }
+            return !separatesSentences(tokens[index - 2], right, words: words)
+        }
+        if mark != ";", left.text.last?.isNumber == true, right.text.first?.isNumber == true {
+            return true
+        }
+
+        switch mark {
+        case ".":
+            // One name-like pair marks the whole dotted run as a name.
+            var first = index
+            while first >= 2, tokens[first - 2].text == ".", isContent(tokens[first - 1]),
+                  first >= 3, isContent(tokens[first - 3]) {
+                first -= 2
+            }
+            var dot = first
+            while dot + 1 < tokens.count, tokens[dot].text == ".", isContent(tokens[dot + 1]) {
+                if !separatesSentences(tokens[dot - 1], tokens[dot + 1], words: words) {
+                    return true
+                }
+                dot += 2
+            }
+            return false
+        case ":":
+            guard left.kind == .word, right.kind == .word,
+                  left.text.first?.isLowercase == true, right.text.first?.isLowercase == true
+            else { return false }
+            return !words.isTurkish(left.text) && !words.isTurkish(right.text)
+        default:
+            return false
+        }
+    }
+
+    /// Whether a period between `left` and `right`, typed without a space, most likely ends a sentence or an
+    /// abbreviation instead of joining the parts of a name.
+    private static func separatesSentences(
+        _ left: Token,
+        _ right: Token,
+        words: WordClassifier
+    ) -> Bool {
+        let leftText = left.stemText
+        let rightText = right.stemText
+        guard let leftLast = left.text.last, let rightFirst = rightText.first else { return true }
+
+        if leftLast.isNumber && rightFirst.isNumber { return false }
+        if case .protectedSpan = left.kind { return true }
+        if case .protectedSpan(let kind) = right.kind, kind != .numericOrVersion { return true }
+        if leftText.allSatisfy(\.isNumber) { return true }
+
+        if leftText.count == 1 {
+            // Initials keep their TDK spacing (`M. Kemal`); `T.C.`, `e.g.`, `H.264` and `F.CFA` stay joined.
+            return rightText.count > 1 && rightFirst.isUppercase
+                && rightText.dropFirst().allSatisfy(\.isLowercase)
+        }
+        if words.isEnglish(leftText) && words.isEnglish(rightText) { return false }
+        if rightFirst.isNumber || rightText.count == 1 { return words.isTurkish(leftText) }
+        if rightFirst.isUppercase { return words.isTurkish(leftText) || words.isTurkish(rightText) }
+        return words.isTurkish(leftText) && words.isTurkish(rightText)
+    }
+
+    private static func isContent(_ token: Token) -> Bool {
+        switch token.kind {
+        case .word, .apostropheWord, .protectedSpan: return true
+        case .punctuation, .whitespace: return false
         }
     }
 

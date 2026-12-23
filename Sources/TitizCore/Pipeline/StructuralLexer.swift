@@ -247,6 +247,20 @@ public enum StructuralLexer {
                 continue
             }
 
+            // 6b. Emoticons (`:)`, `;-)`, `:D`), so spacing rules never pull them apart
+            if let end = matchEmoticonEnd(in: text, from: cursor) {
+                emit(
+                    end,
+                    kind: .protectedSpan(.emoticon),
+                    protection: ProtectionInfo(
+                        tier: .tier0Structural,
+                        reason: "Emoticon",
+                        structuralKind: .emoticon
+                    )
+                )
+                continue
+            }
+
             // 7. Numeric / Version / Time tokens (with optional apostrophe suffix)
             if let numericMatch = matchNumericOrVersion(in: text, from: cursor) {
                 if let apostropheMatch = matchApostropheSuffix(in: text, from: numericMatch.stemEnd) {
@@ -363,6 +377,10 @@ public enum StructuralLexer {
             matchedPrefixLen = 4
         }
 
+        if matchedPrefixLen == nil {
+            matchedPrefixLen = customSchemePrefixLength(in: text, from: start)
+        }
+
         guard let prefixLen = matchedPrefixLen else {
             return nil
         }
@@ -388,6 +406,52 @@ public enum StructuralLexer {
             }
         }
 
+        return end
+    }
+
+    /// Length of an app link prefix such as `learn-more://`, or `nil` when `start` does not begin one.
+    private static func customSchemePrefixLength(in text: String, from start: String.Index) -> Int? {
+        guard text[start].isASCII, text[start].isLetter else { return nil }
+        var idx = start
+        var length = 0
+        while idx < text.endIndex, length <= 40 {
+            let ch = text[idx]
+            if ch == ":" {
+                return text[idx...].hasPrefix("://") ? length + 3 : nil
+            }
+            guard ch.isASCII, ch.isLetter || ch.isNumber || "+.-".contains(ch) else { return nil }
+            idx = text.index(after: idx)
+            length += 1
+        }
+        return nil
+    }
+
+    private static func matchEmoticonEnd(in text: String, from start: String.Index) -> String.Index? {
+        guard ":;=".contains(text[start]) else { return nil }
+
+        var idx = text.index(after: start)
+        if idx < text.endIndex, "-'^".contains(text[idx]) {
+            idx = text.index(after: idx)
+        }
+        guard idx < text.endIndex else { return nil }
+
+        let mouth = text[idx]
+        let isBracketMouth = mouth == ")" || mouth == "("
+        guard isBracketMouth || "DPpOoSs/\\|*".contains(mouth) else { return nil }
+
+        // Glued to a word, only bracket mouths are clear enough (`Tamam:)`, but not `Not:D`).
+        guard isBracketMouth || isAtWordBoundaryBefore(start, in: text) else { return nil }
+
+        var end = text.index(after: idx)
+        if isBracketMouth {
+            while end < text.endIndex, text[end] == mouth {
+                end = text.index(after: end)
+            }
+        }
+        if end < text.endIndex {
+            let next = text[end]
+            guard !next.isLetter, !next.isNumber, next != "/" else { return nil }
+        }
         return end
     }
 

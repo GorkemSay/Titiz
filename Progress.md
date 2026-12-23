@@ -487,3 +487,17 @@ Target gates (from `SPEC.md` Phase 2):
 - **Tests:** added 7 tests (`StorageRecoveryTests.swift`) using temporary directories only.
 - **Verification:** `swift test` — Passed (77 / 77 tests in 13 suites). Held-out scores identical to the baseline. `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 ≈ 8.0 ms`, same as the previous commit in alternating runs; one earlier run under load measured `10.5 ms`).
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 6 — Spacing and Capitalization Leave Emoticons, Abbreviations and Technical Names Alone
+
+- **Implemented Changes (`PunctuationSpacer.swift`, `SpellingEngine.swift`, `StructuralLexer.swift`, `Token.swift`):**
+  - Emoticons (`:)`, `;-)`, `:D`, `:(`) are protected spans; spaces around them stay as typed.
+  - App links with any scheme (`learn-more://…`) are protected like web addresses.
+  - A space after an unspaced period is added only when the period plausibly ends a sentence or an abbreviation (`geldi.Yarın`, `M.Kemal`, `Dr.Ayşe`, `2.kat`), judged from word validity, frequency and case. `T.C.`, `X.509`, `802.11n`, `1,5kg`, `com.apple.finder`, `array.map`, `(.dmg)` and `std::vector` stay as typed.
+  - No sentence-start capital is added inside or at the start of such a name, or after an initialism (`p.m.`, `T.C.`).
+  - **Trade-off:** two sentences joined without a space stay joined when the second starts in lowercase with a name or a word the engine does not recognize (`desteklenmiyor.siri`). On 600 joined pairs from the `dev` half, 598 are split when the second sentence is capitalized (before: 599) and 548 when it is not (before: 599).
+  - **Still open:** `(x,y)` and `X,Y,W,H` get spaces after commas, `bir .Mac` becomes `bir. Mac`, and aligned columns are still collapsed to single spaces.
+- **Held-out (`test` half):** lines of correct text changed: `Yazım` `2.72% -> 2.48%`, `Çift Mod` `2.87% -> 2.64%`. All other scores unchanged, apart from suggestions `10.339 -> 10.337` per 100 words.
+- **Tests:** 7 known failures now pass; 18 regression cases added.
+- **Verification:** `swift test` — Passed (77 / 77 tests in 13 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.062 ms`). Baseline updated.
+- `SPEC.md` — Verified present and unmodified.

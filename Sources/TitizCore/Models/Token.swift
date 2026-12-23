@@ -21,6 +21,7 @@ public enum StructuralProtectionKind: String, Sendable, Equatable, Codable {
     case camelOrMixedIdentifier
     case quotedUILabel
     case numericOrVersion
+    case emoticon
 }
 
 /// Metadata attached to a protected token.

@@ -95,7 +95,13 @@ public struct SpellingEngine: Sendable {
     ) -> CorrectionResult {
         let tokens = document.tokens
         let normalizedText = document.normalized.text
-        let spacingPlan = PunctuationSpacer.planSpacing(in: tokens)
+        let spacingPlan = PunctuationSpacer.planSpacing(
+            in: tokens,
+            words: .init(isTurkish: looksTurkish, isEnglish: { word in
+                // Everyday Turkish words such as `var` and `bu` are in the English list as well.
+                englishWordlist.contains(word) && frequencyTable.unigramLog10(word) < -4.0
+            })
+        )
 
         var wordReplacements: [Int: (replacement: String, ruleID: String, confidence: Double)] = [:]
         var twoWordMerges: [Int: (replacement: String, ruleID: String)] = [:]
@@ -124,7 +130,7 @@ public struct SpellingEngine: Sendable {
                            let mergedEntry = Self.twoWordTDKMerges["\(w1Lower) \(w2Lower)"] {
                             let isTitle = t0.text.first?.isUppercase == true
                             let cased = isTitle ? TurkishLocale.capitalizedFirstCharacter(mergedEntry.replacement) : mergedEntry.replacement
-                            let rendered = applySentenceStartIfNeeded(cased, at: idx, in: tokens)
+                            let rendered = applySentenceStartIfNeeded(cased, at: idx, in: tokens, spacing: spacingPlan)
                             twoWordMerges[idx] = (rendered, mergedEntry.ruleID)
                             consumedByMerge.insert(idx)
                             consumedByMerge.insert(idx + 1)
@@ -157,7 +163,7 @@ public struct SpellingEngine: Sendable {
                         let rendered = applySentenceStartIfNeeded(
                             closedFix.replacement,
                             at: index,
-                            in: tokens
+                            in: tokens, spacing: spacingPlan
                         )
                         wordReplacements[index] = (rendered, closedFix.ruleID, 0.99)
                         continue
@@ -171,7 +177,7 @@ public struct SpellingEngine: Sendable {
                         let rendered = applySentenceStartIfNeeded(
                             productiveFix.replacement,
                             at: index,
-                            in: tokens
+                            in: tokens, spacing: spacingPlan
                         )
                         wordReplacements[index] = (rendered, productiveFix.ruleID, 0.98)
                         continue
@@ -194,7 +200,7 @@ public struct SpellingEngine: Sendable {
                         let rendered = applySentenceStartIfNeeded(
                             cliticSplit.replacement,
                             at: index,
-                            in: tokens
+                            in: tokens, spacing: spacingPlan
                         )
                         let resolvedRuleID = priorCharEdit != nil ? "spell.joint.question_clitic" : cliticSplit.ruleID
                         wordReplacements[index] = (rendered, resolvedRuleID, 0.96)
@@ -224,7 +230,7 @@ public struct SpellingEngine: Sendable {
                             let rendered = applySentenceStartIfNeeded(
                                 rescuedSplit.replacement,
                                 at: index,
-                                in: tokens
+                                in: tokens, spacing: spacingPlan
                             )
                             wordReplacements[index] = (rendered, "spell.joint.question_clitic", 0.96)
                             continue
@@ -240,7 +246,7 @@ public struct SpellingEngine: Sendable {
                         let rendered = applySentenceStartIfNeeded(
                             morphSplit.replacement,
                             at: index,
-                            in: tokens
+                            in: tokens, spacing: spacingPlan
                         )
                         wordReplacements[index] = (rendered, morphSplit.ruleID, 0.97)
                         continue
@@ -248,7 +254,7 @@ public struct SpellingEngine: Sendable {
                 }
 
                 // Sentence-start capitalization using `tr_TR` locale (respecting abbreviations & protected tokens).
-                if isAtSentenceStart(index: index, in: tokens),
+                if isAtSentenceStart(index: index, in: tokens, spacing: spacingPlan),
                    shouldCapitalizeSentenceStartWord(token.text) {
                     let capitalized = TurkishLocale.capitalizedFirstCharacter(token.text)
                     if capitalized != token.text {
@@ -258,7 +264,7 @@ public struct SpellingEngine: Sendable {
 
             case let .apostropheWord(wordStem, apostrophe, suffix):
                 // ForeignSuffixGuard keeps suffix untouched; sentence-start capitalization applies only to the stem.
-                if isAtSentenceStart(index: index, in: tokens),
+                if isAtSentenceStart(index: index, in: tokens, spacing: spacingPlan),
                    shouldCapitalizeSentenceStartWord(wordStem) {
                     let capitalizedStem = TurkishLocale.capitalizedFirstCharacter(wordStem)
                     if capitalizedStem != wordStem {
@@ -494,7 +500,20 @@ public struct SpellingEngine: Sendable {
 
     // MARK: - Sentence Start & Capitalization Helpers
 
-    private func isAtSentenceStart(index: Int, in tokens: [Token]) -> Bool {
+    private func isAtSentenceStart(
+        index: Int,
+        in tokens: [Token],
+        spacing spacingPlan: [Int: PunctuationSpacer.TokenSpacingRewrite]
+    ) -> Bool {
+        // The first part of a name such as `com.apple.finder` or `std::vector` keeps its case.
+        if index + 2 < tokens.count, [".", ":"].contains(tokens[index + 1].text),
+           spacingPlan[index + 1]?.insertTrailingSpace != true {
+            let next = tokens[index + 2]
+            let isGluedWord = next.kind != .whitespace && next.kind != .punctuation
+            let isScope = tokens[index + 1].text == ":" && next.text == ":"
+            if isGluedWord || isScope { return false }
+        }
+
         var cursor = index - 1
         var newlineCount = 0
 
@@ -520,6 +539,10 @@ public struct SpellingEngine: Sendable {
                     return false
                 }
                 guard Self.sentenceEndingPunctuation.contains(tok.text) else {
+                    return false
+                }
+                // Punctuation left glued to the word is part of a name (`array.map`).
+                if cursor + 1 == index, spacingPlan[cursor]?.insertTrailingSpace != true {
                     return false
                 }
                 // Ellipsis `...` ends a sentence; abbreviation periods (`Dr.`, `vb.`) and Turkish
@@ -626,6 +649,17 @@ public struct SpellingEngine: Sendable {
         return false
     }
 
+    /// A valid Turkish word, a common one typed without its Turkish characters, or a known abbreviation.
+    private func looksTurkish(_ word: String) -> Bool {
+        if Self.abbreviationWords.contains(TurkishLocale.lowercased(word))
+            || CandidateGenerator.isValidTurkishWord(word, dictionary: dictionary) {
+            return true
+        }
+        return CandidateGenerator.generate(for: word, gpaPredictions: [], dictionary: dictionary)
+            .validAlternatives
+            .contains { frequencyTable.unigramLog10($0) >= -6.5 }
+    }
+
     private func isNonSentenceEndingPeriod(at periodIndex: Int, in tokens: [Token]) -> Bool {
         isAbbreviationPeriod(at: periodIndex, in: tokens) || isOrdinalNumberPeriod(at: periodIndex, in: tokens)
     }
@@ -634,6 +668,12 @@ public struct SpellingEngine: Sendable {
         guard periodIndex >= 1 else { return false }
         let prev = tokens[periodIndex - 1]
         guard prev.kind == .word else { return false }
+
+        // Initialisms such as `T.C.` and `p.m.`
+        if prev.text.count == 1, prev.text.first?.isLetter == true,
+           periodIndex >= 3, tokens[periodIndex - 2].text == ".", tokens[periodIndex - 3].kind == .word {
+            return true
+        }
 
         let lowered = TurkishLocale.lowercased(prev.text)
         return Self.abbreviationWords.contains(lowered)
@@ -661,8 +701,13 @@ public struct SpellingEngine: Sendable {
         return !englishWordlist.contains(word)
     }
 
-    private func applySentenceStartIfNeeded(_ replacement: String, at index: Int, in tokens: [Token]) -> String {
-        guard isAtSentenceStart(index: index, in: tokens),
+    private func applySentenceStartIfNeeded(
+        _ replacement: String,
+        at index: Int,
+        in tokens: [Token],
+        spacing spacingPlan: [Int: PunctuationSpacer.TokenSpacingRewrite]
+    ) -> String {
+        guard isAtSentenceStart(index: index, in: tokens, spacing: spacingPlan),
               let first = replacement.first,
               first.isLowercase else {
             return replacement

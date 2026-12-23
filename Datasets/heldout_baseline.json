@@ -13,9 +13,9 @@
       "sentenceExact": 80.75,
       "turkishCorrupted": 0.015,
       "englishCorrupted": 0.0,
-      "suggestionsPer100Words": 9.977,
-      "spellingLinesChanged": 2.97,
-      "combinedLinesChanged": 3.11
+      "suggestionsPer100Words": 9.971,
+      "spellingLinesChanged": 2.7,
+      "combinedLinesChanged": 2.84
     },
     "test": {
       "recall": 95.157,
@@ -23,9 +23,9 @@
       "sentenceExact": 82.06,
       "turkishCorrupted": 0.016,
       "englishCorrupted": 0.006,
-      "suggestionsPer100Words": 10.339,
-      "spellingLinesChanged": 2.72,
-      "combinedLinesChanged": 2.87
+      "suggestionsPer100Words": 10.337,
+      "spellingLinesChanged": 2.48,
+      "combinedLinesChanged": 2.64
     }
   }
 }
