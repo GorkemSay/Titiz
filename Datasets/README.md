@@ -49,5 +49,20 @@ python3 scripts/heldout-eval.py --update-baseline  # record new scores
 - `spellingLinesChanged` and `combinedLinesChanged` count every change to correct text, including legitimate ones such as capitalising a sentence fragment. Read them as a trend, not an error rate.
 - `everyday-dev` and `everyday-test` score `everyday_texts.json` as written and in lowercase. Each half has only about 355 words with Turkish characters, so one word moves recall by about 0.3 points. The texts were written for this test, not collected from users.
 - **Fair scoring:** both spellings count as correct for `öğe`/`öge` and `silüet`/`siluet` (`SPELLING_VARIANTS`). Circumflexes are removed from the input, as on an English keyboard, and ignored when comparing (`kâğıt` = `kağıt`). This affects scoring only, never the engine. Do not add a pair just because the engine gets it wrong.
+- `unseenForeignNamesDamaged` and `unseenTurkishNamesMissed` count only names that did not train the decision model.
 - Short pieces such as `ın` and `ı` are suffixes after an apostrophe (`Notlar’ın`) and count as real errors.
 - The baseline is only compared with the texts it was recorded on. Record a new one after a macOS update or a change to `everyday_texts.json`.
+
+## Training the Decision Model
+
+`Sources/TitizCore/Resources/decision_model.json` weighs frequency, context, dictionary and language evidence to decide whether a correction is applied. It holds only weights: no words and no corpus text.
+
+```bash
+swift build -c release --product TitizEval
+python3 scripts/train-decision-model.py            # labels the engine's own decisions, prints cross-validated results
+swift build -c release --product TitizEval && python3 scripts/heldout-eval.py
+```
+
+- It trains on the `dev` halves, half of the names, and the fixed `regression_cases.json`. Those cases are therefore no independent proof; quote the `test` halves.
+- Choose settings with the printed cross-validation, never with the `test` scores.
+- Changing the evidence in `DecisionModel.swift` requires training again; the app refuses a model that does not match.

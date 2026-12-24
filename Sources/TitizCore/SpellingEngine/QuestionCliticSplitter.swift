@@ -377,6 +377,36 @@ public enum QuestionCliticSplitter {
 
     // MARK: - Vowel Harmony Helpers
 
+    /// Spells a separate question particle typed without Turkish characters to match the word before it:
+    /// `mi` -> `mı` after `kullanılsın`, `mu` -> `mü` after `gördün`.
+    ///
+    /// Returns `nil` when `typed` is no such particle, or when the word before it does not settle the spelling:
+    /// many loanwords in `-al`, `-ol` and `-ul` take front vowels (`normal mi`), and `müdür` is also a noun.
+    static func harmonizedParticle(_ typed: String, after previous: String) -> String? {
+        guard let candidates = particlesByTypedForm[typed],
+              let harmony = harmonyClass(for: previous)
+        else { return nil }
+        let word = TurkishLocale.lowercased(previous)
+        if harmony == .backUnrounded || harmony == .backRounded, word.hasSuffix("l") { return nil }
+
+        for template in candidates {
+            let form = cliticForm(for: template, harmony: harmony)
+            if TurkishLocale.asciiFolded(form) == typed {
+                return form.hasPrefix("müdür") ? nil : form
+            }
+        }
+        return nil
+    }
+
+    /// Question particles by their spelling without Turkish characters.
+    private static let particlesByTypedForm: [String: [CliticTemplate]] = {
+        var result: [String: [CliticTemplate]] = [:]
+        for template in templates {
+            result[TurkishLocale.asciiFolded(template.suffix), default: []].append(template)
+        }
+        return result
+    }()
+
     private static func harmonyClass(for stem: String) -> VowelHarmonyClass? {
         let lower = TurkishLocale.lowercased(stem)
         if let override = palatalLoanwordStems[lower] {

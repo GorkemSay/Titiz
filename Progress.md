@@ -630,3 +630,30 @@ Target gates (from `SPEC.md` Phase 2):
 - **Finding for the next step:** `ın`, `ı` and `mı` are the most common misses and are real errors, mostly suffixes after an apostrophe (`Notlar’ın`) and `mı` after a non-breaking space.
 - **Verification:** `swift test` — Passed (90 / 90 tests in 14 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 7.223 ms`, Document `p50 = 65.243 ms`). The held-out script repeats its scores exactly and still exits with 2 on a simulated regression.
 - `SPEC.md` — Verified present and unmodified.
+
+## Engine Improvements Step 2 — One Learned Decision
+
+- **Change:** whether an ambiguous word is corrected is no longer decided by a ladder of hand-set margins, but by one small model (`DecisionModel.swift`, `decision_model.json`) that weighs 25 signals together: frequency, neighboring words, letter patterns, dictionary, capitals and language. No words were added.
+  - **New signal:** whether the line was typed with Turkish characters. Then a word without them was probably meant that way.
+  - More certainty is required for possible names and in lines typed with Turkish characters (`0.9` instead of `0.7`).
+  - Firm rules remain: English words stay in foreign text, without Turkish context, and when the Turkish word is hardly used (`Asana`).
+- **Question particle:** `mi`, `mu`, `misin`... now follow the vowels of the word before them (`Kullanılsın mı?`).
+- **Training:** `scripts/train-decision-model.py` uses the evidence reported by the engine itself (`TitizEval --pipe-decisions`). Only `dev` data, half of the names and the regression cases are used.
+- **`test` halves, before -> after:**
+
+  | | macOS | Everyday |
+  | --- | --- | --- |
+  | Recall | `97.21% -> 97.75%` | `97.18% -> 97.74%` |
+  | Precision | `99.83% -> 99.86%` | `99.42% -> 99.71%` |
+  | Exact texts | `89.26% -> 91.21%` | `90.29% -> 92.23%` |
+  | Correct Turkish corrupted | `0.018% -> 0.012%` | `0% -> 0%` |
+  | English corrupted | `0.006% -> 0.002%` | - |
+
+  Foreign names damaged `0.297% -> 0.237%`; Turkish names missed unchanged at `3.38%`.
+- **Caveats:**
+  - The aggregate `test` scores were looked at several times during development, so they are slightly optimistic. The settings were chosen on `dev`.
+  - The everyday half is small; its gain is about two words.
+  - Suggestions rose from `1.143` to `1.148` per 100 words, and one everyday `dev` word is now wrong.
+- **Not fixed on purpose:** suffixes after foreign names (`Apple'ın`) depend on English pronunciation.
+- **Verification:** `swift test` — Passed (94 / 94 tests in 15 suites, 4 new). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 7.346 ms`, Document `p50 = 62.576 ms`). The app window was not checked by hand.
+- `SPEC.md` — Verified present and unmodified.

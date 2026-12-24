@@ -1,0 +1,47 @@
+import Foundation
+import Testing
+@testable import TitizCore
+
+@Suite("Decision Model")
+struct DecisionModelTests {
+    private static let engine = TitizEngine()
+
+    private func corrected(_ text: String) -> String {
+        Self.engine.correct(text, mode: .character).correctedText
+    }
+
+    @Test("A separate question particle follows the vowels of the word before it")
+    func questionParticles() {
+        #expect(corrected("Bu klasör yaratılsın mi?") == "Bu klasör yaratılsın mı?")
+        #expect(corrected("Bu klasör yaratılsın\u{00A0}mi?") == "Bu klasör yaratılsın\u{00A0}mı?")
+        #expect(corrected("Filmi gördün mu?") == "Filmi gördün mü?")
+        #expect(corrected("Eve gelir misiniz?") == "Eve gelir misiniz?")
+        #expect(QuestionCliticSplitter.harmonizedParticle("misiniz", after: "açar") == "mısınız")
+        #expect(QuestionCliticSplitter.harmonizedParticle("mi", after: "normal") == "mi")
+        // The vowels do not settle these.
+        #expect(QuestionCliticSplitter.harmonizedParticle("mi", after: "akıl") == nil)
+        #expect(QuestionCliticSplitter.harmonizedParticle("mudur", after: "gördün") == nil)
+        #expect(QuestionCliticSplitter.harmonizedParticle("masa", after: "açar") == nil)
+    }
+
+    @Test("English words stay without Turkish context or when the Turkish word is hardly used")
+    func englishWordsStay() {
+        for text in ["Turn on gun.", "Server is down."] {
+            #expect(corrected(text) == text)
+        }
+        #expect(corrected("Asana üzerinden görev açtım.") == "Asana üzerinden görev açtım.")
+    }
+
+    @Test("Every decision reports evidence that matches the bundled model")
+    func evidenceMatchesModel() {
+        let reports = Self.engine.characterDecisions(in: "Bu is yarin aksam bitecek.")
+        #expect(reports.contains { $0.typed == "is" && $0.best == "iş" && $0.applied && $0.location == 3 })
+        #expect(reports.allSatisfy { $0.evidence.count == DecisionEvidence.names.count })
+    }
+
+    @Test("A model trained for other evidence is rejected")
+    func mismatchedModel() {
+        let data = Data(#"{"features":["x"],"threshold":0.7,"carefulThreshold":0.9,"bias":0,"linear":[1],"quadratic":[1]}"#.utf8)
+        #expect(throws: CharacterEngineResourceError.self) { try DecisionModel(data: data) }
+    }
+}

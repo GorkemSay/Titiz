@@ -77,7 +77,9 @@ METRICS = {
     "englishCorrupted": False,
     "suggestionsPer100Words": False,
     "foreignNamesDamaged": False,
+    "unseenForeignNamesDamaged": False,
     "turkishNamesMissed": False,
+    "unseenTurkishNamesMissed": False,
     "turkishSuffixesMissed": False,
     "numericSuffixesMissed": False,
     "spellingLinesChanged": False,
@@ -195,13 +197,27 @@ def everyday_corpus():
     return {split: [x for x in texts if int(digest(x)[-1], 16) % 2 == parity] for split, parity in (("dev", 0), ("test", 1))}
 
 
+def foreign_names():
+    names = [name for group in json.loads(PROBES.read_text())["foreign"].values() for name in group]
+    if PROPER_NAMES.exists():
+        names += PROPER_NAMES.read_text().split()
+    return [name for name in dict.fromkeys(names) if name not in NOT_FOREIGN]
+
+
+def turkish_names():
+    groups = json.loads(PROBES.read_text())["turkish"].values()
+    return list(dict.fromkeys(name for group in groups for name in group))
+
+
+def is_dev_name(name):
+    """Names of this half train the decision model; the others are unseen."""
+    return int(digest(name)[-1], 16) % 2 == 0
+
+
 def evaluate(corpus, everyday):
     probes = json.loads(PROBES.read_text())
-    foreign = [name for group in probes["foreign"].values() for name in group]
-    if PROPER_NAMES.exists():
-        foreign += PROPER_NAMES.read_text().split()
-    foreign = [name for name in dict.fromkeys(foreign) if name not in NOT_FOREIGN]
-    turkish = list(dict.fromkeys(name for group in probes["turkish"].values() for name in group))
+    foreign = foreign_names()
+    turkish = turkish_names()
     suffixes, numeric = probes["turkishSuffixes"], probes["numericSuffixes"]
 
     jobs = {
@@ -241,7 +257,13 @@ def evaluate(corpus, everyday):
         return percent(len(failed), len(items))
 
     names["foreignNamesDamaged"] = misses("foreign", foreign, NAME_TEMPLATES, "foreign names damaged")
+    unseen = [name for name in foreign if not is_dev_name(name)]
+    damaged = set(name_failures[-1][1])
+    names["unseenForeignNamesDamaged"] = percent(sum(name in damaged for name in unseen), len(unseen))
     names["turkishNamesMissed"] = misses("turkish", turkish, TURKISH_NAME_TEMPLATES, "Turkish names missed")
+    unseen = [name for name in turkish if not is_dev_name(name)]
+    missed = set(name_failures[-1][1])
+    names["unseenTurkishNamesMissed"] = percent(sum(name in missed for name in unseen), len(unseen))
     names["turkishSuffixesMissed"] = misses("suffixes", suffixes, "x", "Turkish suffixes missed")
     names["numericSuffixesMissed"] = misses("numeric", numeric, "x", "numeric suffixes missed")
 

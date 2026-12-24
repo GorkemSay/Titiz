@@ -28,6 +28,7 @@ public struct TitizEngine: Sendable {
             gpaScorer: resources.gpaScorer,
             englishWordlist: resources.englishWordlist,
             frequencyTable: resources.frequencyTable,
+            decisionModel: resources.decisionModel,
             asciiFoldedTurkishEntities: resources.gazetteer.asciiFoldedTurkishTier2A,
             config: characterConfig
         )
@@ -44,6 +45,13 @@ public struct TitizEngine: Sendable {
     public func analyze(_ text: String, additionalPersonalTerms: [String] = []) -> AnalyzedDocument {
         let snapshot = makeEffectiveSnapshot(additionalPersonalTerms: additionalPersonalTerms)
         return analyze(text, personalSnapshot: snapshot)
+    }
+
+    /// Runs `Karakter` mode and returns every decision of the model with its evidence, for training.
+    package func characterDecisions(in text: String) -> [DecisionReport] {
+        var reports: [DecisionReport] = []
+        _ = characterEngine.process(analyze(text)) { reports.append($0) }
+        return reports
     }
 
     /// Processes input text under the specified correction mode.

@@ -14,6 +14,7 @@ public final class TitizResources: Sendable {
     public let gpaScorer: GPAScorer
     public let englishWordlist: EnglishWordlist
     public let frequencyTable: TurkishFrequencyTable
+    public let decisionModel: DecisionModel
     public let gazetteer: EntityGazetteer
     public let ruleCatalog: SpellingRuleCatalog
 
@@ -22,6 +23,7 @@ public final class TitizResources: Sendable {
         gpaScorer: GPAScorer,
         englishWordlist: EnglishWordlist,
         frequencyTable: TurkishFrequencyTable,
+        decisionModel: DecisionModel,
         gazetteer: EntityGazetteer,
         ruleCatalog: SpellingRuleCatalog
     ) {
@@ -29,6 +31,7 @@ public final class TitizResources: Sendable {
         self.gpaScorer = gpaScorer
         self.englishWordlist = englishWordlist
         self.frequencyTable = frequencyTable
+        self.decisionModel = decisionModel
         self.gazetteer = gazetteer
         self.ruleCatalog = ruleCatalog
     }
@@ -38,6 +41,7 @@ public final class TitizResources: Sendable {
         let gpa = try GPAScorer.loadBundled()
         let en = try EnglishWordlist.loadBundled()
         let freq = try TurkishFrequencyTable.loadBundled()
+        let decisionModel = try DecisionModel.loadBundled()
         let gazetteer = try EntityGazetteer.loadBundled()
         let ruleCatalog = try SpellingRuleCatalog.loadBundled()
 
@@ -46,6 +50,7 @@ public final class TitizResources: Sendable {
             gpaScorer: gpa,
             englishWordlist: en,
             frequencyTable: freq,
+            decisionModel: decisionModel,
             gazetteer: gazetteer,
             ruleCatalog: ruleCatalog
         )

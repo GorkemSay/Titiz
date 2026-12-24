@@ -4,43 +4,12 @@ import Foundation
 public struct CharacterEngineConfiguration: Sendable, Equatable {
     public let bigramWeight: Double
     public let gpaWeight: Double
-    /// Minimum score margin required to replace a valid Turkish original with another Turkish candidate.
-    public let originalValidOverrideThreshold: Double
-    /// The same margin when the valid original is far rarer than the candidate (`bos` next to `boş`).
-    public let rareOriginalOverrideThreshold: Double
-    /// Minimum score separation above the runner-up Turkish candidate when overriding a valid original.
-    public let runnerUpMargin: Double
-    /// Minimum score separation required when an ASCII original collides with the English wordlist.
-    public let englishCollisionMargin: Double
-    /// Minimum unigram log10 probability for a replacement overriding an English wordlist collision.
-    public let englishCollisionMinUnigramLog10: Double
 
-    public static let `default` = CharacterEngineConfiguration(
-        bigramWeight: 2.45,
-        gpaWeight: 1.10,
-        originalValidOverrideThreshold: 2.00,
-        rareOriginalOverrideThreshold: 1.00,
-        runnerUpMargin: 0.45,
-        englishCollisionMargin: 1.00,
-        englishCollisionMinUnigramLog10: -6.0
-    )
+    public static let `default` = CharacterEngineConfiguration(bigramWeight: 2.45, gpaWeight: 1.10)
 
-    public init(
-        bigramWeight: Double,
-        gpaWeight: Double,
-        originalValidOverrideThreshold: Double,
-        rareOriginalOverrideThreshold: Double,
-        runnerUpMargin: Double,
-        englishCollisionMargin: Double,
-        englishCollisionMinUnigramLog10: Double
-    ) {
+    public init(bigramWeight: Double, gpaWeight: Double) {
         self.bigramWeight = bigramWeight
         self.gpaWeight = gpaWeight
-        self.originalValidOverrideThreshold = originalValidOverrideThreshold
-        self.rareOriginalOverrideThreshold = rareOriginalOverrideThreshold
-        self.runnerUpMargin = runnerUpMargin
-        self.englishCollisionMargin = englishCollisionMargin
-        self.englishCollisionMinUnigramLog10 = englishCollisionMinUnigramLog10
     }
 }
 
@@ -54,6 +23,7 @@ public struct CharacterEngine: Sendable {
     private let englishWordlist: EnglishWordlist
     private let frequencyTable: TurkishFrequencyTable
     private let asciiFoldedTurkishEntities: Set<String>
+    private let decisionModel: DecisionModel
     private let config: CharacterEngineConfiguration
 
     public init(
@@ -61,6 +31,7 @@ public struct CharacterEngine: Sendable {
         gpaScorer: GPAScorer,
         englishWordlist: EnglishWordlist,
         frequencyTable: TurkishFrequencyTable,
+        decisionModel: DecisionModel,
         asciiFoldedTurkishEntities: Set<String> = [],
         config: CharacterEngineConfiguration = .default
     ) {
@@ -69,14 +40,26 @@ public struct CharacterEngine: Sendable {
         self.englishWordlist = englishWordlist
         self.frequencyTable = frequencyTable
         self.asciiFoldedTurkishEntities = asciiFoldedTurkishEntities
+        self.decisionModel = decisionModel
         self.config = config
     }
+
+    private static let minimumFrequencyOverEnglish = -6.0
 
     private struct PendingBucket2Item {
         let tokenIndex: Int
         let stem: String
         let result: CandidateGenerationResult
         let predictions: [GPACharPrediction]
+    }
+
+    private struct ScoredCandidate {
+        let candidate: String
+        let score: Double
+        /// Support by the neighboring words and by the letter patterns; all are part of `score`.
+        let previous: Double
+        let next: Double
+        let pattern: Double
     }
 
     private struct AppliedEditDraft {
@@ -91,6 +74,11 @@ public struct CharacterEngine: Sendable {
 
     /// Runs two-pass Bucket 0 / 1 / 2 character restoration on `document`.
     public func process(_ document: AnalyzedDocument) -> CorrectionResult {
+        process(document, onDecision: nil)
+    }
+
+    /// Reports every decision of the model to `onDecision`.
+    func process(_ document: AnalyzedDocument, onDecision: ((DecisionReport) -> Void)?) -> CorrectionResult {
         let tokens = document.tokens
         let normalizedText = document.normalized.text
 
@@ -230,19 +218,18 @@ public struct CharacterEngine: Sendable {
             updatedStems: updatedStems
         )
 
+        let typingHabits = pendingBucket2.isEmpty ? [] : typingHabits(of: tokens, restored: appliedDrafts)
         // Committed stems replace provisional ones as the loop goes along.
         var scoringStems = provisionalChainStems.merging(updatedStems) { _, committed in committed }
-        var sentenceLanguages = SentenceLanguageCounter(tokens: tokens) { [self] stem in
-            if isTurkishContextWord(stem) { return .turkish }
-            return isForeignContextWord(stem) ? .foreign : .unclear
-        }
+        let languages = ContextLanguages { [self] in contextLanguage(of: $0) }
+        var sentenceLanguages = SentenceLanguageCounter(tokens: tokens) { languages.language(of: $0) }
         for item in pendingBucket2 {
             let tokenIdx = item.tokenIndex
             let prevWord = neighborStem(before: tokenIdx, in: tokens, updatedStems: scoringStems)
             let nextWord = neighborStem(after: tokenIdx, in: tokens, updatedStems: scoringStems)
 
             let candidateList = [item.stem] + item.result.validAlternatives
-            let scoredCandidates: [(candidate: String, score: Double)] = candidateList.map { cand in
+            let scoredCandidates: [ScoredCandidate] = candidateList.map { cand in
                 let uni = frequencyTable.unigramLog10(cand)
                 let biPrev = prevWord.map { frequencyTable.pmiBoost(previous: $0, current: cand) } ?? 0.0
                 let biNext = nextWord.map { frequencyTable.pmiBoost(previous: cand, current: $0) } ?? 0.0
@@ -252,7 +239,9 @@ public struct CharacterEngine: Sendable {
                     predictions: item.predictions
                 )
                 let total = uni + config.bigramWeight * (biPrev + biNext) + config.gpaWeight * gpaAgree
-                return (cand, total)
+                return ScoredCandidate(
+                    candidate: cand, score: total, previous: biPrev, next: biNext, pattern: gpaAgree
+                )
             }
 
             let origScore = scoredCandidates[0].score
@@ -270,86 +259,89 @@ public struct CharacterEngine: Sendable {
             )
             let isTurkishInflection = isEnglishWord
                 && isInflectedTurkishStem(bestAlt.candidate, typedAs: item.stem)
-            var shouldApply = false
-            var computedConfidence = 0.0
+            var hasAttestedPrefix = false
+            if !item.result.originalIsValid, !isEnglishWord,
+               let attested = bestByAttestedPrefix(rankedAlternatives.map(\.candidate)),
+               let match = rankedAlternatives.first(where: { $0.candidate == attested }) {
+                bestAlt = match
+                hasAttestedPrefix = true
+            }
 
-            if isEnglishWord {
-                let prevLangWord = nearestLanguageNeighbor(before: tokenIdx, in: tokens, updatedStems: updatedStems)
-                let nextLangWord = nearestLanguageNeighbor(after: tokenIdx, in: tokens, updatedStems: updatedStems)
-                let prevIsForeign = isForeignContextWord(prevLangWord)
-                let nextIsForeign = isForeignContextWord(nextLangWord)
-                let prevIsTurkish = isTurkishContextWord(prevLangWord)
-                let nextIsTurkish = isTurkishContextWord(nextLangWord)
-                let sentLang = sentenceLanguages.counts(around: tokenIdx, updatedStems: updatedStems)
-
-                let isEmbeddedInForeignContext =
-                    (prevIsForeign && !nextIsTurkish)
-                    || (nextIsForeign && !prevIsTurkish)
-                    || (sentLang.foreign > sentLang.turkish)
-
-                if isTurkishInflection {
-                    // `kartiniz`, `suresi`: Turkish words that merely look like an English word with a suffix.
-                    let marginOverRunnerUp = bestAlt.score - secondScore
-                    let marginOverOrig = bestAlt.score - origScore
-                    if !isEmbeddedInForeignContext,
-                       marginOverRunnerUp >= config.runnerUpMargin,
-                       !item.result.originalIsValid || marginOverOrig >= config.englishCollisionMargin {
-                        shouldApply = true
-                        computedConfidence = sigmoidConfidence(min(marginOverRunnerUp, max(marginOverOrig, 0.0)) + 0.6)
-                    }
-                } else if !item.result.originalIsValid {
-                    let hasTurkishContext =
-                        prevIsTurkish || nextIsTurkish || (sentLang.turkish >= 1 && sentLang.foreign == 0)
-                    let bestUni = frequencyTable.unigramLog10(bestAlt.candidate)
-
-                    if !isEmbeddedInForeignContext && hasTurkishContext {
-                        let marginOverRunnerUp = bestAlt.score - secondScore
-                        let marginOverOrig = bestAlt.score - origScore
-                        if marginOverOrig >= config.englishCollisionMargin,
-                           marginOverRunnerUp >= config.runnerUpMargin,
-                           bestUni >= config.englishCollisionMinUnigramLog10 {
-                            shouldApply = true
-                            computedConfidence = sigmoidConfidence(marginOverOrig - config.englishCollisionMargin + 1.0)
-                        }
-                    }
-                } else {
-                    let marginOverOrig = bestAlt.score - origScore
-                    let marginOverRunnerUp = bestAlt.score - secondScore
-                    if !isEmbeddedInForeignContext,
-                       marginOverOrig >= config.originalValidOverrideThreshold,
-                       frequencyTable.unigramLog10(bestAlt.candidate) >= config.englishCollisionMinUnigramLog10,
-                       marginOverRunnerUp >= config.runnerUpMargin {
-                        shouldApply = true
-                        computedConfidence = sigmoidConfidence(marginOverOrig - config.originalValidOverrideThreshold + 0.8)
-                    }
-                }
-            } else if item.result.originalIsValid {
-                let marginOverOrig = bestAlt.score - origScore
-                let marginOverRunnerUp = bestAlt.score - secondScore
-                // An `I` typed in capitals says nothing about the dot, so the typed form deserves less trust.
-                let isWeakOriginal = (CandidateGenerator.isAllCaps(item.stem)
-                    && zip(item.stem, bestAlt.candidate).contains { $0 == "I" && $1 == "İ" })
-                    || isRareComparedWith(bestAlt.candidate, typed: item.stem)
-                let threshold = isWeakOriginal
-                    ? config.rareOriginalOverrideThreshold
-                    : config.originalValidOverrideThreshold
-                if marginOverOrig >= threshold,
-                   marginOverRunnerUp >= config.runnerUpMargin {
-                    shouldApply = true
-                    computedConfidence = sigmoidConfidence(marginOverOrig - threshold + 0.8)
-                }
+            let shouldApply: Bool
+            let computedConfidence: Double
+            let particle = languages.language(of: prevWord) == .turkish
+                ? prevWord.flatMap { QuestionCliticSplitter.harmonizedParticle(item.stem, after: $0) }
+                : nil
+            if let particle {
+                // `mi`, `misin`... follow the vowels of the word before them, whatever the frequencies say.
+                if let match = rankedAlternatives.first(where: { $0.candidate == particle }) { bestAlt = match }
+                shouldApply = particle != item.stem
+                computedConfidence = 0.95
             } else {
-                // Original invalid, 2+ valid Turkish candidates, not in English wordlist
-                let marginOverRunnerUp = bestAlt.score - secondScore
-                if let attested = bestByAttestedPrefix(rankedAlternatives.map(\.candidate)),
-                   let match = rankedAlternatives.first(where: { $0.candidate == attested }) {
-                    bestAlt = match
-                    shouldApply = true
-                    computedConfidence = 0.80
-                } else if marginOverRunnerUp >= config.runnerUpMargin {
-                    shouldApply = true
-                    computedConfidence = sigmoidConfidence(marginOverRunnerUp + 0.6)
-                }
+                let previous = nearestLanguageNeighbor(before: tokenIdx, in: tokens, updatedStems: updatedStems)
+                let next = nearestLanguageNeighbor(after: tokenIdx, in: tokens, updatedStems: updatedStems)
+                let previousLanguage = languages.language(of: previous)
+                let nextLanguage = languages.language(of: next)
+                let sentence = sentenceLanguages.counts(around: tokenIdx, updatedStems: updatedStems)
+                let typed = scoredCandidates[0]
+                let isEnglishStem = isEnglishWord && !englishWordlist.contains(item.stem)
+                let evidence = DecisionEvidence(values: [
+                    clamped(bestAlt.score - typed.score, to: 6) / 2,
+                    clamped(bestAlt.score - (hasAttestedPrefix ? bestAlt.score : secondScore), to: 6) / 2,
+                    (frequencyTable.unigramLog10(bestAlt.candidate) + 5) / 1.5,
+                    (frequencyTable.unigramLog10(item.stem) + 5) / 1.5,
+                    bestAlt.previous - typed.previous,
+                    bestAlt.next - typed.next,
+                    (bestAlt.pattern - typed.pattern) * 3,
+                    item.result.originalIsValid ? 1 : 0,
+                    isEnglishWord && !isEnglishStem ? 1 : 0,
+                    isEnglishStem ? 1 : 0,
+                    isTurkishInflection ? 1 : 0,
+                    isASCIIFoldedTurkishEntity(item.stem) ? 1 : 0,
+                    item.stem.first?.isUppercase == true ? 1 : 0,
+                    CandidateGenerator.isAllCaps(item.stem) ? 1 : 0,
+                    prevWord == nil ? 1 : 0,
+                    Double(min(item.stem.count, 12)) / 6,
+                    item.stem.count <= 2 ? 1 : 0,
+                    hasAttestedPrefix ? 1 : 0,
+                    previousLanguage == .foreign ? 1 : 0,
+                    nextLanguage == .foreign ? 1 : 0,
+                    previousLanguage == .turkish ? 1 : 0,
+                    nextLanguage == .turkish ? 1 : 0,
+                    Double(min(sentence.turkish, 6)) / 3,
+                    Double(min(sentence.foreign, 6)) / 3,
+                    typingHabits[tokenIdx]
+                ])
+                let probability = decisionModel.probability(evidence)
+                // An English word among mostly foreign words stays, whatever the model says.
+                let isInForeignText = isEnglishWord && (
+                    sentence.foreign > sentence.turkish
+                        || (previousLanguage == .foreign && nextLanguage != .turkish)
+                        || (nextLanguage == .foreign && previousLanguage != .turkish)
+                )
+                let mayBeName = item.stem.first?.isUppercase == true && prevWord != nil
+                let threshold = mayBeName || typingHabits[tokenIdx] > 0
+                    ? decisionModel.carefulThreshold
+                    : decisionModel.threshold
+                // An English word does not give way to a Turkish word that is hardly used (`Asana`, `Aşana`).
+                let isObscure = isEnglishWord && !isEnglishStem
+                    && frequencyTable.unigramLog10(bestAlt.candidate) < Self.minimumFrequencyOverEnglish
+                // Nor does it change without a Turkish word around it (`Turn on gun`).
+                let lacksTurkishContext = isEnglishWord && !isEnglishStem && sentence.turkish == 0
+                    && previousLanguage != .turkish && nextLanguage != .turkish
+                // Nothing is ambiguous when the typed form is invalid and has one Turkish reading (`Fontlari`).
+                let isOnlyReading = isTurkishInflection
+                    && !item.result.originalIsValid && rankedAlternatives.count == 1
+                shouldApply = !isInForeignText && !isObscure && !lacksTurkishContext
+                    && (isOnlyReading || probability >= threshold)
+                computedConfidence = min(max(probability, 0.5), 0.99)
+                onDecision?(DecisionReport(
+                    location: tokens[tokenIdx].utf16Range.location,
+                    typed: item.stem,
+                    best: bestAlt.candidate,
+                    applied: shouldApply,
+                    evidence: evidence.values
+                ))
             }
 
             if shouldApply {
@@ -534,16 +526,6 @@ public struct CharacterEngine: Sendable {
     private func isASCIIFoldedTurkishEntity(_ stem: String) -> Bool {
         asciiFoldedTurkishEntities.contains(stem)
             || (CandidateGenerator.isAllCaps(stem) && asciiFoldedTurkishEntities.contains(stem.capitalized))
-    }
-
-    /// Returns `true` when a valid word is so rare next to its Turkish alternative that it was hardly meant
-    /// (`bos`, a printing mark, next to `boş`). Capitalized words may be names and need more evidence.
-    private func isRareComparedWith(_ candidate: String, typed: String) -> Bool {
-        let maximumTypedUnigramLog10 = -5.5
-        let requiredLead = typed.first?.isUppercase == true ? 2.0 : 1.5
-        let typedScore = frequencyTable.unigramLog10(typed)
-        return typedScore <= maximumTypedUnigramLog10
-            && frequencyTable.unigramLog10(candidate) - typedScore >= requiredLead
     }
 
     /// Returns `true` when a word that looks like an English stem with a Turkish suffix is really an inflected
@@ -790,17 +772,29 @@ public struct CharacterEngine: Sendable {
         return nil
     }
 
-    private func isForeignContextWord(_ word: String?) -> Bool {
-        guard let word else { return false }
-        return englishWordlist.contains(word) && !CandidateGenerator.isValidTurkishWord(word, dictionary: dictionary)
+    /// Remembers the language of every word of one text, because each is asked for many times.
+    private final class ContextLanguages {
+        private let classify: (String) -> SentenceLanguageCounter.Language
+        private var known: [String: SentenceLanguageCounter.Language] = [:]
+
+        init(classify: @escaping (String) -> SentenceLanguageCounter.Language) {
+            self.classify = classify
+        }
+
+        func language(of word: String?) -> SentenceLanguageCounter.Language {
+            guard let word else { return .unclear }
+            if let language = known[word] { return language }
+            let language = classify(word)
+            known[word] = language
+            return language
+        }
     }
 
-    private func isTurkishContextWord(_ word: String?) -> Bool {
-        guard let word else { return false }
-        if TurkishLocale.containsTurkishDiacritic(word) {
-            return CandidateGenerator.isValidTurkishWord(word, dictionary: dictionary)
-        }
-        return CandidateGenerator.isValidTurkishWord(word, dictionary: dictionary) && !englishWordlist.contains(word)
+    private func contextLanguage(of word: String) -> SentenceLanguageCounter.Language {
+        let isTurkish = CandidateGenerator.isValidTurkishWord(word, dictionary: dictionary)
+        if TurkishLocale.containsTurkishDiacritic(word) { return isTurkish ? .turkish : .unclear }
+        if englishWordlist.contains(word) { return isTurkish ? .unclear : .foreign }
+        return isTurkish ? .turkish : .unclear
     }
 
     /// Finds the nearest word stem before `index` within the same sentence, skipping numeric spans
@@ -858,8 +852,43 @@ public struct CharacterEngine: Sendable {
         return nil
     }
 
-    private func sigmoidConfidence(_ margin: Double) -> Double {
-        let value = 1.0 / (1.0 + exp(-margin))
-        return min(max(value, 0.5), 0.99)
+    /// Tells for every token whether its line was typed with Turkish characters (toward 1) or without (toward -1).
+    ///
+    /// Compares the words typed with such characters with those that certainly lack them. Someone who writes
+    /// `yaslı metin satırları` most likely meant `yaslı`, not `yaşlı`.
+    private func typingHabits(of tokens: [Token], restored: [Int: AppliedEditDraft]) -> [Double] {
+        var habits = Array(repeating: 0.0, count: tokens.count)
+        var lineStart = 0
+        var with = 0.0
+        var without = 0.0
+
+        func finishLine(at end: Int) {
+            let habit = (with - without) / (with + without + 1)
+            for index in lineStart..<end { habits[index] = habit }
+            lineStart = end
+            with = 0
+            without = 0
+        }
+
+        for (index, token) in tokens.enumerated() {
+            switch token.kind {
+            case .word, .apostropheWord:
+                if restored[index] != nil {
+                    without += 1
+                } else if TurkishLocale.containsTurkishDiacritic(token.text) {
+                    with += 1
+                }
+            case .whitespace:
+                if token.text.contains(where: \.isNewline) { finishLine(at: index) }
+            case .punctuation, .protectedSpan:
+                break
+            }
+        }
+        finishLine(at: tokens.count)
+        return habits
+    }
+
+    private func clamped(_ value: Double, to limit: Double) -> Double {
+        min(max(value, -limit), limit)
     }
 }
