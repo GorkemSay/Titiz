@@ -34,7 +34,7 @@ Menü çubuğundan açıp metni yapıştırın (`⌘V`), **"Düzelt"** (`⌘↩`
 Metni baştan yazan veya internete gönderen üretken yapay zeka araçlarının ve katı sözlük denetleyicilerinin aksine Titiz, gündelik teknik/profesyonel Türkçe yazımı için tasarlanmıştır:
 
 - **"Doğru Olanı Bozmama" Garantisi:** Hassasiyeti (precision) her zaman kapsamın (recall) önünde tutar. Belirsiz sözcüklerde tahmin yürütmez; özgün hâlini korur ve olası alternatifleri tıklanabilir öneri olarak sunar. Üsluba, kip veya cümle yapısına asla müdahale etmez (`Gönder` hiçbir zaman `gönderin` yapılmaz).
-- **%100 Çevrimdışı ve Anlık Hız:** Hesap, API anahtarı, telemetri veya bulut çağrısı yoktur. Tüm metinler yalnızca kendi Mac'inizde işlenir (kısa metinlerde **< 1 ms**, uzun metinlerde **< 9 ms**). İsteğe bağlı sürüm kontrolü yalnızca Ayarlar içindeki **"Güncellemeleri Denetle"** düğmesine bastığınızda GitHub Releases üzerinden yapılır.
+- **%100 Çevrimdışı ve Anlık Hız:** Hesap, API anahtarı, telemetri veya bulut çağrısı yoktur. Tüm metinler yalnızca kendi Mac'inizde işlenir (kısa metinlerde **< 1 ms**, uzun metinlerde **< 9 ms**). İsteğe bağlı sürüm kontrolü yalnızca Ayarlar içindeki **"Güncellemeleri Denetle"** düğmesine bastığınızda GitHub Releases üzerinden yapılır; Titiz kendiliğinden hiçbir şey indirmez veya kurmaz.
 - **4 Katmanlı Akıllı Koruma:** URL'ler, yalın alan/dosya adları (`github.com`, `Package.swift`), dosya yolları, kod tanımlayıcıları (`TitizNSTextView`, `MaviKutu`), kısaltmalar (`API'ye`, `JSON`), İngilizce teknik terimler ve gömülü İngilizce öbekler (`driver`, `container`, `"Check for Updates"`, `Server is down`), marka/özel adlar (`Intel`, `Netflix`, `Can Bey`) ve yabancı köke gelen Türkçe ekler (`Apple'da`, `Docker'dan`, `GitHub'ta`) otomatik korunur; Türkçe özel adlar ve kesme ekleri ise (`Istanbul'dan → İstanbul'dan`, `Ankara'yi → Ankara'yı`, `Aralik'in → Aralık'ın`) güvenle onarılır.
 - **Kişisel Sözlük ("Bu adı hep koru"):** Herhangi bir marka, ürün veya proje adını (`Yeni Proje X`, `MaviKutu`) seçip **"Bu adı hep koru"** diyerek anında en yüksek öncelikli koruma katmanına ekleyebilirsiniz.
 - **Şeffaf TDK Gerekçesi ve Bağımsız Geri Al:** Düzenlenen her sözcüğe tıklayarak uygulanan TDK/karakter kuralını ve açıklamasını görebilir, tek tıkla **"Geri Al"** diyebilir veya son 5 düzeltmenize yerel geçmişten ulaşabilirsiniz.
@@ -88,6 +88,8 @@ Ad-hoc imzalı uygulamalar ilk açılışta macOS Gatekeeper uyarısı göstereb
 2. Açılan paket içindeki `Titiz.app` uygulamasını **Uygulamalar (`Applications`)** klasörüne sürükleyin.
 3. Uygulamayı bir kez açmayı deneyip Gatekeeper uyarı penceresini kapatın.
 4. **Sistem Ayarları → Gizlilik ve Güvenlik** ekranının altındaki **"Yine de Aç"** düğmesiyle onaylayın.
+
+**Güncelleme:** Ayarlar'da yeni bir sürüm göründüğünde **"Sürüm Sayfasını Aç"** düğmesiyle paketi indirin, Titiz'den çıkın ve yeni `Titiz.app` uygulamasını eskisinin yerine kopyalayın. Kişisel Sözlük ve geçmiş korunur.
 
 > **macOS Sürüm Uyumluluğu:** `Package.swift` hedefi `macOS(.v14)` olarak tanımlıdır. macOS 26 ve üzerinde yerel Liquid Glass API'leri, macOS 14–15 sistemlerde `.ultraThinMaterial` / `.regularMaterial` uyumlu görsel katman kullanılır. (macOS 14–15 ortamları için çalışma zamanı uyumluluğu hedeflense de doğrudan o sürümlerde test edilene kadar doğrulanmamış kabul edilmelidir.)
 

@@ -598,3 +598,18 @@ Target gates (from `SPEC.md` Phase 2):
 - **Tests:** 8 unit tests added (5 for background corrections, 3 for long texts); the editor tests now wait for the result.
 - **Verification:** `swift test` — Passed (90 / 90 tests in 14 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 7.165 ms`, Document `p50 = 64.409 ms`). The app window itself was not checked by hand.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 13 — Updates Open the Release Page Instead of Installing Themselves
+
+- **Decision:** the automatic installer is removed. It accepted any package that called itself Titiz and had an intact signature of any kind, because releases are signed ad hoc, without a verifiable author. The alternative, updates signed with a private key, was declined.
+- **Implemented Changes (`AppUpdater.swift`, `TitizAppState.swift`, `SettingsView.swift`):**
+  - `Güncellemeleri Denetle` works as before. When a newer version exists, `Sürüm Sayfasını Aç` opens its GitHub page in the browser.
+  - Titiz no longer downloads or unpacks files, replaces itself, or starts other programs.
+  - Only HTTPS pages below `github.com/GorkemSay/Titiz/releases` are opened; for any other address in the answer, the general releases page is used.
+  - `README.md` explains how to update by hand.
+  - **Trade-off:** the user copies the new `Titiz.app` over the old one and may have to approve it in macOS again.
+  - **Still open:** versions up to 1.2.0 still contain the old installer and will use it once more to get 1.2.1.
+- **Held-out:** all scores and name probes unchanged.
+- **Tests:** 4 unit tests added.
+- **Verification:** `swift test` — Passed (94 / 94 tests in 15 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 7.102 ms`, Document `p50 = 63.730 ms`). The button was not clicked in the running app.
+- `SPEC.md` — Verified present and unmodified.

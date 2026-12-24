@@ -351,12 +351,7 @@ final class TitizAppState {
 
     /// Initiates a manual GitHub Releases check strictly on explicit user tap.
     func checkForUpdates() {
-        switch updateState {
-        case .checking, .downloading, .installing:
-            return
-        case .idle, .upToDate, .available, .failed:
-            break
-        }
+        guard updateState != .checking else { return }
 
         updateTask?.cancel()
         updateState = .checking
@@ -382,58 +377,16 @@ final class TitizAppState {
         }
     }
 
-    /// Downloads, verifies, and installs `update`, or falls back to opening its GitHub Release page
-    /// when running inside a read-only mount or development SwiftPM build.
-    func installAvailableUpdate(_ update: AvailableUpdate) {
-        guard update.zipAssetURL != nil, AppUpdater.canSelfInstallFromCurrentBundle() else {
-            NSWorkspace.shared.open(update.releasePageURL)
-            updateState = .failed(
-                update.zipAssetURL == nil
-                    ? "Bu sürüm için otomatik kurulum paketi yok; sürüm sayfası tarayıcıda açıldı."
-                    : "Otomatik kurulum yalnızca yazılabilir bir Titiz.app paketinden çalışır; sürüm sayfası tarayıcıda açıldı."
-            )
-            return
-        }
-
-        updateTask?.cancel()
-        let versionLabel = update.version.description
-        updateState = .downloading(version: versionLabel, progress: 0.0)
-
-        updateTask = Task { [weak self] in
-            do {
-                let staged = try await AppUpdater.downloadAndStageUpdate(update) { [weak self] progress in
-                    guard let self, case .downloading = self.updateState else { return }
-                    self.updateState = .downloading(version: versionLabel, progress: progress)
-                }
-                guard !Task.isCancelled, let self else { return }
-                self.updateState = .installing(version: versionLabel)
-                try AppUpdater.replaceCurrentBundleAndRelaunch(
-                    stagedAppURL: staged.stagedAppURL,
-                    stagingDir: staged.stagingDir
-                )
-            } catch is CancellationError {
-                return
-            } catch let error as AppUpdateError {
-                guard !Task.isCancelled, let self else { return }
-                self.updateState = .failed(error.errorDescription ?? "Güncelleme kurulamadı.")
-            } catch {
-                guard !Task.isCancelled, let self else { return }
-                self.updateState = .failed("Güncelleme kurulamadı: \(error.localizedDescription)")
-            }
-        }
+    /// Opens the page the user downloads the new version from.
+    func openReleasePage(of update: AvailableUpdate) {
+        NSWorkspace.shared.open(update.releasePageURL)
     }
 
-    /// Resets non-active update states back to `.idle` when leaving Settings so returning
-    /// re-enables the interactive "Güncellemeleri Denetle" button immediately.
-    func resetUpdateCheckIfIdle() {
-        switch updateState {
-        case .downloading, .installing:
-            return
-        case .idle, .checking, .upToDate, .available, .failed:
-            updateTask?.cancel()
-            updateTask = nil
-            updateState = .idle
-        }
+    /// Ends a check and returns to `.idle` when leaving Settings, so the button is available again on return.
+    func resetUpdateCheck() {
+        updateTask?.cancel()
+        updateTask = nil
+        updateState = .idle
     }
 
     func ruleMetadata(for ruleID: String) -> SpellingRuleMetadata? {
