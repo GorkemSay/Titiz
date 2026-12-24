@@ -559,3 +559,16 @@ Target gates (from `SPEC.md` Phase 2):
 - **Tests:** 2 known failures now pass; 17 regression cases and 2 unit tests added.
 - **Verification:** `swift test` — Passed (81 / 81 tests in 13 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.220 ms`). Baseline updated.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 11 — Only Plausible Suggestions Are Shown
+
+- **Implemented Changes (`CharacterEngine.swift`):**
+  - A spelling is suggested only if it is at most about 30 times rarer than the typed word, or if the surrounding words favor it. Spellings missing from the frequency table are not offered for a word that is in it. `Bu` no longer offers `Bü`, nor `dolu` `dölü`; `isim` still offers `işim`, `oldu` still offers `öldü`.
+  - The same rule applies to foreign names: `Sato` still offers `Şato`; `Icardi` no longer offers `İcardı`, which occurs nowhere.
+  - Corrections are unaffected: the output for all 10,000 `dev` lines is identical.
+- **Usefulness (`dev` half, typed without Turkish characters):** suggestions `8.83 -> 1.96` per 100 words. Of 906 suggestions that contained the right word, 901 remain; needless ones `7,332 -> 923`.
+  - **Still open:** `misiniz`/`mısınız` and `mi`/`mı` are suggested even where vowel harmony settles the choice.
+- **Held-out (`test` half, correct text):** suggestions `10.34 -> 1.14` per 100 words (target: below 3). All other scores unchanged.
+- **Tests:** 1 unit test added; the test for foreign names now expects no suggestion for `Icardi` and `Mancini`.
+- **Verification:** `swift test` — Passed (82 / 82 tests in 13 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.270 ms`). Baseline updated.
+- `SPEC.md` — Verified present and unmodified.

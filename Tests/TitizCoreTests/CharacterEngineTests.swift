@@ -151,6 +151,21 @@ struct CharacterEngineTests {
         #expect(quoted.correctedText == "\"Gunes\" düğmesine bas.")
     }
 
+    @Test("Suggestions offer only spellings that could have been meant")
+    func plausibleSuggestionsOnly() {
+        func suggestions(_ text: String) -> [String: [String]] {
+            Dictionary(
+                Self.engine.correct(text, mode: .character).ambiguousSuggestions.map { ($0.original, $0.candidates) },
+                uniquingKeysWith: { first, _ in first }
+            )
+        }
+
+        let common = suggestions("Bu iki sorun son oturum ile ilgili, ses ve pil dolu.")
+        #expect(common.isEmpty, "Unexpected suggestions: \(common)")
+        #expect(suggestions("Yeni bir isim bulduk.")["isim"] == ["işim"])
+        #expect(suggestions("Dun oldu.")["oldu"] == ["öldü"])
+    }
+
     @Test("Bucket 1 restores unambiguous ASCII words including 8+-mutable-char Turkish words")
     func bucket1Restoration() {
         let result = Self.engine.correct(
@@ -319,13 +334,15 @@ struct CharacterEngineTests {
         }
     }
 
-    @Test("v1.2.1: names attested as typed stay untouched and offer the Turkish form as a suggestion")
+    @Test("v1.2.1: names attested as typed stay untouched and offer a plausible Turkish form as a suggestion")
     func attestedForeignNamesBecomeSuggestions() {
-        for (name, candidate) in [("Icardi", "İcardı"), ("Sato", "Şato"), ("Mancini", "Mancını")] {
+        // `İcardı` and `Mancını` occur nowhere, so they are not offered.
+        for (name, candidate) in [("Icardi", nil), ("Sato", "Şato"), ("Mancini", nil)] as [(String, String?)] {
             let input = "\(name) hakkinda konustuk."
             let res = Self.engine.correct(input, mode: .character)
             #expect(res.correctedText == "\(name) hakkında konuştuk.")
-            #expect(res.ambiguousSuggestions.contains { $0.original == name && $0.candidates.contains(candidate) })
+            let offered = res.ambiguousSuggestions.filter { $0.original == name }.flatMap(\.candidates)
+            #expect(offered == (candidate.map { [$0] } ?? []))
         }
 
         // Common Turkish names typed without diacritics are still restored.

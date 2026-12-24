@@ -186,7 +186,7 @@ public struct CharacterEngine: Sendable {
             // offer the Turkish form as a suggestion instead of applying it.
             if !genResult.originalIsValid, !isTurkishEntity,
                isAttestedAsTyped(stem, alternatives: genResult.validAlternatives) {
-                pendingSuggestions[index] = genResult.validAlternatives
+                pendingSuggestions[index] = genResult.validAlternatives.filter { isPlausible($0, insteadOf: stem) }
                 continue
             }
 
@@ -360,7 +360,10 @@ public struct CharacterEngine: Sendable {
                     alternatives: alts
                 )
             } else {
-                pendingSuggestions[tokenIdx] = rankedAlternatives.map(\.candidate)
+                // The surrounding words may favor a spelling that is rare on its own.
+                pendingSuggestions[tokenIdx] = rankedAlternatives
+                    .filter { $0.score >= origScore || isPlausible($0.candidate, insteadOf: item.stem) }
+                    .map(\.candidate)
             }
         }
 
@@ -465,7 +468,7 @@ public struct CharacterEngine: Sendable {
                         correctedRange: correctedStemRange
                     )
                 )
-            } else if let candidates = pendingSuggestions[index] {
+            } else if let candidates = pendingSuggestions[index], !candidates.isEmpty {
                 let correctedSuggestionRange = UTF16Range(
                     location: correctedUTF16Cursor,
                     length: token.stemText.utf16.count
@@ -560,6 +563,18 @@ public struct CharacterEngine: Sendable {
             return candidateScore >= commonWordUnigramLog10
                 || (isAttested && frequencyTable.unigramLog10(stem) >= minimumChangedStemUnigramLog10)
         }
+    }
+
+    /// Returns `true` when `candidate` is common enough next to the typed word to be worth suggesting:
+    /// `işim` for `isim`, but not `bü` for `bu`.
+    private func isPlausible(_ candidate: String, insteadOf typed: String) -> Bool {
+        let maximumLag = 1.5
+        let typedScore = frequencyTable.unigramLog10(typed)
+        let candidateScore = frequencyTable.unigramLog10(candidate)
+        if candidateScore <= TurkishFrequencyTable.unseenUnigramLog10 {
+            return typedScore <= TurkishFrequencyTable.unseenUnigramLog10
+        }
+        return typedScore - candidateScore <= maximumLag
     }
 
     /// Returns `true` when the frequency table supports the typed spelling over every Turkish alternative.

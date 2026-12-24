@@ -13,7 +13,7 @@
       "sentenceExact": 84.02,
       "turkishCorrupted": 0.015,
       "englishCorrupted": 0.0,
-      "suggestionsPer100Words": 9.973,
+      "suggestionsPer100Words": 1.105,
       "spellingLinesChanged": 2.67,
       "combinedLinesChanged": 2.81
     },
@@ -23,7 +23,7 @@
       "sentenceExact": 85.45,
       "turkishCorrupted": 0.018,
       "englishCorrupted": 0.006,
-      "suggestionsPer100Words": 10.336,
+      "suggestionsPer100Words": 1.143,
       "spellingLinesChanged": 2.46,
       "combinedLinesChanged": 2.63
     }
