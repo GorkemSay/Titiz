@@ -682,6 +682,6 @@ Target gates (from `SPEC.md` Phase 2):
 - **Costs:** suggestions rose from `1.15` to `1.22` per 100 words, and long texts take about 15% longer.
 - **Changed expectation:** `pushladim` now becomes `pushladım` in one test, which is its correct spelling. `loglarini` stays as typed.
 - **Tried and dropped:** leaving a word alone when two Turkish readings are almost equally likely. It cost correct fixes and prevented no errors.
-- **What is left:** of about 900 `dev` misses, about 210 are suffixes after foreign names and most others need more context than word pairs give.
+- **What is left:** of 955 `dev` errors, about 210 are suffixes after foreign names and most others need more context than word pairs give.
 - **Verification:** `swift test` — Passed (96 / 96 tests in 15 suites, 2 new). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.549 ms`, Document `p50 = 73.850 ms`). The app window was not checked by hand.
 - `SPEC.md` — Verified present and unmodified.
