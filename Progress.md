@@ -657,3 +657,31 @@ Target gates (from `SPEC.md` Phase 2):
 - **Not fixed on purpose:** suffixes after foreign names (`Apple'ın`) depend on English pronunciation.
 - **Verification:** `swift test` — Passed (94 / 94 tests in 15 suites, 4 new). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 7.346 ms`, Document `p50 = 62.576 ms`). The app window was not checked by hand.
 - `SPEC.md` — Verified present and unmodified.
+
+## Engine Improvements Step 3 — The Dictionary Is Evidence, Not a Gate
+
+- **Change:** a word whose Turkish spellings are all missing from the dictionary used to be left alone. Its spellings now reach the decision model if they were
+  - seen in real text (`sensörü`, `önizlemesini`),
+  - built from two known words (`eş|zamanlanan`), or
+  - built from a known stem with regular suffixes.
+  No words were added.
+- **Unknown inflections:** if neither spelling is in the frequency table, the model compares how common their beginnings are (`kuruluş|unuz` against `kurulus|unuz`).
+- **Words often seen as typed** (`Icardi`) are weighed by the model instead of a separate rule, and always need more certainty. So do capitalized words that never occur in real text (`Susumu`).
+- **`Çift Mod`:** a restored fused word that nobody writes as one word can still be split (`kotumu -> kötü mü`).
+- **`test` halves, Step 2 -> Step 3:**
+
+  | | macOS | Everyday |
+  | --- | --- | --- |
+  | Recall | `97.75% -> 97.93%` | `97.74% -> 98.59%` |
+  | Precision | `99.86% -> 99.85%` | `99.71% -> 99.71%` |
+  | Exact texts | `91.21% -> 91.85%` | `92.23% -> 95.15%` |
+  | Correct Turkish corrupted | `0.012% -> 0.007%` | `0% -> 0%` |
+  | English corrupted | `0.002% -> 0.002%` | - |
+
+  Names are unchanged.
+- **Costs:** suggestions rose from `1.15` to `1.22` per 100 words, and long texts take about 15% longer.
+- **Changed expectation:** `pushladim` now becomes `pushladım` in one test, which is its correct spelling. `loglarini` stays as typed.
+- **Tried and dropped:** leaving a word alone when two Turkish readings are almost equally likely. It cost correct fixes and prevented no errors.
+- **What is left:** of about 900 `dev` misses, about 210 are suffixes after foreign names and most others need more context than word pairs give.
+- **Verification:** `swift test` — Passed (96 / 96 tests in 15 suites, 2 new). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.549 ms`, Document `p50 = 73.850 ms`). The app window was not checked by hand.
+- `SPEC.md` — Verified present and unmodified.

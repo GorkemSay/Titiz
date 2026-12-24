@@ -32,6 +32,22 @@ struct DecisionModelTests {
         #expect(corrected("Asana üzerinden görev açtım.") == "Asana üzerinden görev açtım.")
     }
 
+    @Test("Words that the dictionary lacks are restored from real text, known parts and known beginnings")
+    func wordsMissingFromDictionary() {
+        #expect(corrected("Yeni sensoru denedik.") == "Yeni sensörü denedik.")
+        #expect(corrected("Fotograflar eszamanlaniyor.") == "Fotoğraflar eşzamanlanıyor.")
+        #expect(corrected("Bu cihaz kurulusunuz tarafindan yonetiliyor.") == "Bu cihaz kuruluşunuz tarafından yönetiliyor.")
+        for text in ["Dün Kusum ile konuştuk.", "Susumu dün geldi."] {
+            #expect(corrected(text) == text)
+        }
+    }
+
+    @Test("Çift Mod still splits a fused word that Karakter restored")
+    func fusedWords() {
+        let result = Self.engine.correct("Bu kotumu gorunuyor?", mode: .combined)
+        #expect(result.correctedText == "Bu kötü mü görünüyor?")
+    }
+
     @Test("Every decision reports evidence that matches the bundled model")
     func evidenceMatchesModel() {
         let reports = Self.engine.characterDecisions(in: "Bu is yarin aksam bitecek.")

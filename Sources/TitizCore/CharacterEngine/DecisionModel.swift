@@ -76,7 +76,8 @@ struct DecisionEvidence {
         "typedIsValid", "isEnglishWord", "isEnglishStemWithSuffix", "isTurkishInflection", "isTurkishEntity",
         "isCapitalized", "isAllCaps", "startsSentence", "length", "isShort", "hasAttestedPrefix",
         "previousIsForeign", "nextIsForeign", "previousIsTurkish", "nextIsTurkish",
-        "turkishWords", "foreignWords", "typedWithTurkishCharacters"
+        "turkishWords", "foreignWords", "typedWithTurkishCharacters",
+        "typedIsAttested", "bestIsOnlySeenInText", "bestIsBuiltFromParts", "beginningLead"
     ]
 
     /// In the order of `names`, each roughly between -3 and 3.

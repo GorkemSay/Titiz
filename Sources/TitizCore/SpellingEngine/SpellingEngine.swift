@@ -150,9 +150,12 @@ public struct SpellingEngine: Sendable {
             let token = tokens[index]
             guard !token.isProtected else { continue }
 
-            // Guard against stacking destructive spelling splits on uncertain Character Bucket 2 edits.
+            // Guard against stacking destructive spelling splits on uncertain Character Bucket 2 edits. A form
+            // that nobody writes as one word (`kötümü`) needs no such protection.
             let priorCharEdit = priorCharacterEdits[index]
             let isUncertainPriorEdit = priorCharEdit?.bucket == .bucket2 && (priorCharEdit?.confidence ?? 1.0) < 0.90
+                && CandidateGenerator.isValidTurkishWord(token.text, dictionary: dictionary)
+                && frequencyTable.unigramLog10(token.text) > -7.5
 
             switch token.kind {
             case .word:

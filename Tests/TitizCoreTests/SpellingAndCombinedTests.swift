@@ -249,7 +249,7 @@ struct SpellingAndCombinedTests {
             ),
             (
                 "GitHub uzerinden pull request actim, loglarini kontrol edip commitleri pushladim.",
-                "GitHub üzerinden pull request açtım, loglarini kontrol edip commitleri pushladim."
+                "GitHub üzerinden pull request açtım, loglarini kontrol edip commitleri pushladım."
             )
         ]
         for (input, expected) in auditCases {

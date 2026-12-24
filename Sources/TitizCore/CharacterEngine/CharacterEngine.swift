@@ -51,6 +51,23 @@ public struct CharacterEngine: Sendable {
         let stem: String
         let result: CandidateGenerationResult
         let predictions: [GPACharPrediction]
+        let source: CandidateSource
+    }
+
+    /// Why the Turkish spellings of a word are considered.
+    private enum CandidateSource {
+        case dictionary
+        /// In the dictionary, but the typed form is common too (`Icardi`).
+        case attestedAsTyped
+        /// Missing from the dictionary, but found in real text (`sensörü`).
+        case seenInText
+        /// Two known words in one (`eş|zamanlanan`), or a known stem with regular suffixes (`naira|sı`).
+        case builtFromKnownParts
+    }
+
+    private struct UnlistedCandidates {
+        let spellings: [String]
+        let source: CandidateSource
     }
 
     private struct ScoredCandidate {
@@ -87,6 +104,7 @@ public struct CharacterEngine: Sendable {
         var pendingBucket2: [PendingBucket2Item] = []
         var pendingSuggestions: [Int: [String]] = [:]
         var intraDocCache: [String: CandidateGenerationResult] = [:]
+        var unlistedCache: [String: UnlistedCandidates] = [:]
 
         let restorableProtected = ProtectedTurkishText(
             dictionary: dictionary,
@@ -163,20 +181,39 @@ public struct CharacterEngine: Sendable {
                 continue
             }
 
-            // Bucket 0: 0 valid Turkish alternatives -> leave untouched.
-            guard !genResult.validAlternatives.isEmpty else {
+            // Words that the dictionary lacks may still have a Turkish spelling worth weighing.
+            if !genResult.originalIsValid, genResult.validAlternatives.isEmpty {
+                let unlisted: UnlistedCandidates
+                if let cached = unlistedCache[stem] {
+                    unlisted = cached
+                } else {
+                    unlisted = unlistedCandidates(of: stem, predictions: loadPredictions())
+                    unlistedCache[stem] = unlisted
+                }
+                // Bucket 0: no Turkish spelling at all -> leave untouched.
+                guard !unlisted.spellings.isEmpty else { continue }
+                pendingBucket2.append(
+                    PendingBucket2Item(
+                        tokenIndex: index,
+                        stem: stem,
+                        result: CandidateGenerationResult(
+                            original: stem,
+                            originalIsValid: false,
+                            validAlternatives: unlisted.spellings,
+                            mutableCount: genResult.mutableCount
+                        ),
+                        predictions: loadPredictions(),
+                        source: unlisted.source
+                    )
+                )
                 continue
             }
 
             let isTurkishEntity = isASCIIFoldedTurkishEntity(stem)
 
-            // A word that is attested exactly as typed is most likely a foreign name (`Icardi`, `Sato`):
-            // offer the Turkish form as a suggestion instead of applying it.
-            if !genResult.originalIsValid, !isTurkishEntity,
-               isAttestedAsTyped(stem, alternatives: genResult.validAlternatives) {
-                pendingSuggestions[index] = genResult.validAlternatives.filter { isPlausible($0, insteadOf: stem) }
-                continue
-            }
+            // A word that is attested exactly as typed is most likely a foreign name (`Icardi`, `Sato`).
+            let isAttested = !genResult.originalIsValid && !isTurkishEntity
+                && isAttestedAsTyped(stem, alternatives: genResult.validAlternatives)
 
             let collidesWithEnglish = !isTurkishEntity && (
                 englishWordlist.contains(stem)
@@ -184,7 +221,8 @@ public struct CharacterEngine: Sendable {
             )
 
             // Bucket 1: original invalid, exactly 1 valid Turkish candidate, and not an English collision.
-            if !genResult.originalIsValid && genResult.validAlternatives.count == 1 && !collidesWithEnglish {
+            if !genResult.originalIsValid && genResult.validAlternatives.count == 1
+                && !collidesWithEnglish && !isAttested {
                 let replacement = genResult.validAlternatives[0]
                 updatedStems[index] = replacement
                 appliedDrafts[index] = AppliedEditDraft(
@@ -202,7 +240,8 @@ public struct CharacterEngine: Sendable {
                         tokenIndex: index,
                         stem: stem,
                         result: genResult,
-                        predictions: loadPredictions()
+                        predictions: loadPredictions(),
+                        source: isAttested ? .attestedAsTyped : .dictionary
                     )
                 )
             }
@@ -310,7 +349,11 @@ public struct CharacterEngine: Sendable {
                     nextLanguage == .turkish ? 1 : 0,
                     Double(min(sentence.turkish, 6)) / 3,
                     Double(min(sentence.foreign, 6)) / 3,
-                    typingHabits[tokenIdx]
+                    typingHabits[tokenIdx],
+                    item.source == .attestedAsTyped ? 1 : 0,
+                    item.source == .seenInText ? 1 : 0,
+                    item.source == .builtFromKnownParts ? 1 : 0,
+                    clamped(beginningLead(of: bestAlt.candidate, over: item.stem), to: 3)
                 ])
                 let probability = decisionModel.probability(evidence)
                 // An English word among mostly foreign words stays, whatever the model says.
@@ -319,7 +362,12 @@ public struct CharacterEngine: Sendable {
                         || (previousLanguage == .foreign && nextLanguage != .turkish)
                         || (nextLanguage == .foreign && previousLanguage != .turkish)
                 )
-                let mayBeName = item.stem.first?.isUppercase == true && prevWord != nil
+                let isUnseenInText = [item.stem, bestAlt.candidate].allSatisfy {
+                    frequencyTable.unigramLog10($0) <= TurkishFrequencyTable.unseenUnigramLog10
+                }
+                let mayBeName = item.source == .attestedAsTyped
+                    || (item.stem.first?.isUppercase == true && (prevWord != nil || isUnseenInText)
+                        && !CandidateGenerator.isAllCaps(item.stem))
                 let threshold = mayBeName || typingHabits[tokenIdx] > 0
                     ? decisionModel.carefulThreshold
                     : decisionModel.threshold
@@ -361,7 +409,10 @@ public struct CharacterEngine: Sendable {
             } else {
                 // The surrounding words may favor a spelling that is rare on its own.
                 pendingSuggestions[tokenIdx] = rankedAlternatives
-                    .filter { $0.score >= origScore || isPlausible($0.candidate, insteadOf: item.stem) }
+                    .filter {
+                        (item.source != .attestedAsTyped && $0.score >= origScore)
+                            || isPlausible($0.candidate, insteadOf: item.stem)
+                    }
                     .map(\.candidate)
             }
         }
@@ -523,6 +574,54 @@ public struct CharacterEngine: Sendable {
         return best.candidate
     }
 
+    /// Turkish spellings of a word when the dictionary knows neither the word nor any spelling of it.
+    private func unlistedCandidates(of stem: String, predictions: [GPACharPrediction]) -> UnlistedCandidates {
+        let minimumUnigramLog10 = -7.5
+        let maximumBuiltVariants = 6
+        let variants = CandidateGenerator.uncheckedVariants(of: stem)
+
+        let seen = variants.filter { frequencyTable.unigramLog10($0) >= minimumUnigramLog10 }
+        if !seen.isEmpty {
+            let best = highest(seen, count: 4) { frequencyTable.unigramLog10($0) }
+            return UnlistedCandidates(spellings: best, source: .seenInText)
+        }
+
+        // Checking parts is costly, so only the spellings that fit the letter patterns best are tried.
+        guard stem.count >= 6, !CandidateGenerator.isAllCaps(stem),
+              !englishWordlist.contains(stem), !englishWordlist.containsForeignStemWithTurkishSuffix(stem)
+        else { return UnlistedCandidates(spellings: [], source: .builtFromKnownParts) }
+        let likely = highest(variants, count: maximumBuiltVariants) {
+            gpaScorer.agreementScore(candidate: $0, original: stem, predictions: predictions)
+        }
+        return UnlistedCandidates(spellings: likely.filter(isBuiltFromKnownParts), source: .builtFromKnownParts)
+    }
+
+    private func highest(_ words: [String], count: Int, by score: (String) -> Double) -> [String] {
+        let scored: [(word: String, score: Double)] = words.map { ($0, score($0)) }
+        let ranked = scored.sorted { lhs, rhs in
+            lhs.score != rhs.score ? lhs.score > rhs.score : lhs.word < rhs.word
+        }
+        return ranked.prefix(count).map { $0.word }
+    }
+
+    /// Whether `word` reads as two common words in one or as a stem from real text with regular suffixes.
+    private func isBuiltFromKnownParts(_ word: String) -> Bool {
+        let minimumFirstWordUnigramLog10 = -4.8
+        let minimumStemUnigramLog10 = -6.5
+        let letters = Array(TurkishLocale.lowercased(word))
+
+        for length in 2...(letters.count - 2) {
+            let head = String(letters[..<length])
+            let tail = String(letters[length...])
+            let headScore = frequencyTable.unigramLog10(head)
+            if length >= 4, headScore >= minimumStemUnigramLog10,
+               TurkishApostropheSuffixRestorer.isRegularSuffix(tail, after: head) { return true }
+            if length <= 5, tail.count >= 5, headScore >= minimumFirstWordUnigramLog10,
+               dictionary.contains(head, assumeNFC: true), dictionary.contains(tail, assumeNFC: true) { return true }
+        }
+        return false
+    }
+
     private func isASCIIFoldedTurkishEntity(_ stem: String) -> Bool {
         asciiFoldedTurkishEntities.contains(stem)
             || (CandidateGenerator.isAllCaps(stem) && asciiFoldedTurkishEntities.contains(stem.capitalized))
@@ -604,6 +703,23 @@ public struct CharacterEngine: Sendable {
             return ranked[0].score - ranked[1].score >= requiredMargin ? ranked[0].candidate : nil
         }
         return nil
+    }
+
+    /// For two spellings that are both missing from the frequency table: how much more common the beginning of
+    /// `candidate` is, at the longest length known for either (`kuruluş|unuz` against `kurulus|unuz`).
+    private func beginningLead(of candidate: String, over typed: String) -> Double {
+        let minimumLength = 3
+        let floor = TurkishFrequencyTable.unseenUnigramLog10
+        guard frequencyTable.unigramLog10(candidate) <= floor, frequencyTable.unigramLog10(typed) <= floor else {
+            return 0
+        }
+        for length in stride(from: candidate.count - 1, through: minimumLength, by: -1) {
+            let beginnings = (String(candidate.prefix(length)), String(typed.prefix(length)))
+            guard beginnings.0 != beginnings.1 else { return 0 }
+            let lead = frequencyTable.unigramLog10(beginnings.0) - frequencyTable.unigramLog10(beginnings.1)
+            if lead != 0 { return lead }
+        }
+        return 0
     }
 
     // MARK: - Private Context Helpers

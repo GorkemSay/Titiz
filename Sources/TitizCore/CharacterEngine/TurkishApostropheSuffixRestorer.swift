@@ -133,6 +133,11 @@ public enum TurkishApostropheSuffixRestorer {
         return result
     }
 
+    /// Whether `suffix` is a sequence of noun suffixes spelled the way they follow `word` (`sı` after `naira`).
+    static func isRegularSuffix(_ suffix: String, after word: String) -> Bool {
+        spelling(of: TurkishLocale.asciiFolded(suffix), after: word) == suffix
+    }
+
     /// The Turkish spelling of an ASCII `suffix`, or `nil` if it does not fit the word before it.
     private static func spelling(of suffix: String, after word: String) -> String? {
         guard let harmony = harmonyClass(for: word), let last = TurkishLocale.lowercased(word).last else {
