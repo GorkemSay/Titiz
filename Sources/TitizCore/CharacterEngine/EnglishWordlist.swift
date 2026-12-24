@@ -58,25 +58,22 @@ public struct EnglishWordlist: Sendable {
     /// Returns `true` when an ASCII word consists of an English stem (length >= 3) followed by
     /// a productive Turkish inflectional suffix (e.g., `loglarini` = `log` + `larini`).
     public func containsForeignStemWithTurkishSuffix(_ word: String) -> Bool {
-        guard word.count >= 5, word.allSatisfy(\.isASCII) else {
-            return false
-        }
-        let lower = word.lowercased()
-        let chars = Array(lower)
-        let maxStemLen = chars.count - 1
-        guard maxStemLen >= 3 else { return false }
+        !foreignStemLengths(in: word).isEmpty
+    }
 
-        for splitIdx in 3...maxStemLen {
-            let suffix = String(chars[splitIdx...])
-            guard Self.turkishInflectionalSuffixes.contains(suffix) else { continue }
+    /// Lengths of every English stem that leaves a productive Turkish suffix (`loglarini` -> `[3]`).
+    func foreignStemLengths(in word: String) -> [Int] {
+        guard word.count >= 5, word.allSatisfy(\.isASCII) else {
+            return []
+        }
+        let chars = Array(word.lowercased())
+
+        return (3..<chars.count).filter { stemLength in
             // Avoid blocking common Turkish words on tiny 3-letter English stems + short 2-char endings
             // (e.g., `act` + `im` blocking `actim -> açtım`), while still protecting `log + larini`, `bug + lar`.
-            guard splitIdx >= 4 || suffix.count >= 3 else { continue }
-            let stem = String(chars[0..<splitIdx])
-            if words.contains(stem) {
-                return true
-            }
+            guard stemLength >= 4 || chars.count - stemLength >= 3 else { return false }
+            return Self.turkishInflectionalSuffixes.contains(String(chars[stemLength...]))
+                && words.contains(String(chars[..<stemLength]))
         }
-        return false
     }
 }

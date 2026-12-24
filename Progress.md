@@ -528,3 +528,17 @@ Target gates (from `SPEC.md` Phase 2):
 - **Tests:** 4 known failures now pass; 16 regression cases added.
 - **Verification:** `swift test` — Passed (77 / 77 tests in 13 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.132 ms`). Baseline updated.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 9 — Turkish Words That Look Like English Plus a Suffix Are Restored
+
+- **Implemented Changes (`EnglishWordlist.swift`, `CharacterEngine.swift`):**
+  - The guard for mixed words (`loglarini` = `log` + `larini`) also blocked Turkish words such as `kartınız`, `süresi`, `menüsünü`, `fontları` and `basılı`. It now checks whether the same split also gives a real Turkish stem (`kart|ınız`, `süre|si`). If so, the word is restored, unless its neighbors are foreign.
+  - Mixed words stay as typed when their only Turkish reading splits elsewhere (`cost|u` / `coş|tu`) or needs an obscure stem (`log|larini` / `loğ|larını`, `disk|ini` / `dışk|ını`).
+  - Loanwords that Hunspell accepts keep their stem and get the correct Turkish suffix (`formatini -> formatını`, `repolari -> repoları`).
+  - New rule for valid but rare words: `bos`, `ust`, `alin`, `satir`, `yaratin` yield to a Turkish spelling that is about 30 times as common (100 times for capitalized words, which may be names such as `Kusum`).
+  - **Trade-off:** a rare word that was really meant, such as `bos` (a printing mark), is now changed when typed in lowercase; it can be reverted by clicking.
+  - **Still open:** `hostu` and `taskin` still become `hoştu` and `taşkın` (as before this step); `sectiniz` and `operatorunuz` are not restored; words that Hunspell lacks (`avatarı`, `modları`, `sensörü`) stay as typed.
+- **Held-out (`test` half):** recall `95.51% -> 96.13%`, exact sentences `83.26% -> 85.42%`, precision `99.032% -> 99.033%`. Slightly worse: correct Turkish words changed `0.016% -> 0.018%`, lines changed in `Çift Mod` `2.62% -> 2.63%`. English text and all name probes unchanged; none of about 3,000 foreign names is handled differently.
+- **Tests:** 3 known failures now pass; 14 regression cases and 2 unit tests added.
+- **Verification:** `swift test` — Passed (79 / 79 tests in 13 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.016 ms`). Baseline updated.
+- `SPEC.md` — Verified present and unmodified.

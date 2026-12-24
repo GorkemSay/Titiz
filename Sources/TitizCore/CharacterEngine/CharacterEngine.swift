@@ -6,6 +6,8 @@ public struct CharacterEngineConfiguration: Sendable, Equatable {
     public let gpaWeight: Double
     /// Minimum score margin required to replace a valid Turkish original with another Turkish candidate.
     public let originalValidOverrideThreshold: Double
+    /// The same margin when the valid original is far rarer than the candidate (`bos` next to `boş`).
+    public let rareOriginalOverrideThreshold: Double
     /// Minimum score separation above the runner-up Turkish candidate when overriding a valid original.
     public let runnerUpMargin: Double
     /// Minimum score separation required when an ASCII original collides with the English wordlist.
@@ -17,6 +19,7 @@ public struct CharacterEngineConfiguration: Sendable, Equatable {
         bigramWeight: 2.45,
         gpaWeight: 1.10,
         originalValidOverrideThreshold: 2.00,
+        rareOriginalOverrideThreshold: 1.00,
         runnerUpMargin: 0.45,
         englishCollisionMargin: 1.00,
         englishCollisionMinUnigramLog10: -6.0
@@ -26,6 +29,7 @@ public struct CharacterEngineConfiguration: Sendable, Equatable {
         bigramWeight: Double,
         gpaWeight: Double,
         originalValidOverrideThreshold: Double,
+        rareOriginalOverrideThreshold: Double,
         runnerUpMargin: Double,
         englishCollisionMargin: Double,
         englishCollisionMinUnigramLog10: Double
@@ -33,6 +37,7 @@ public struct CharacterEngineConfiguration: Sendable, Equatable {
         self.bigramWeight = bigramWeight
         self.gpaWeight = gpaWeight
         self.originalValidOverrideThreshold = originalValidOverrideThreshold
+        self.rareOriginalOverrideThreshold = rareOriginalOverrideThreshold
         self.runnerUpMargin = runnerUpMargin
         self.englishCollisionMargin = englishCollisionMargin
         self.englishCollisionMinUnigramLog10 = englishCollisionMinUnigramLog10
@@ -252,6 +257,8 @@ public struct CharacterEngine: Sendable {
                 englishWordlist.contains(item.stem)
                 || englishWordlist.containsForeignStemWithTurkishSuffix(item.stem)
             )
+            let isTurkishInflection = isEnglishWord
+                && isInflectedTurkishStem(bestAlt.candidate, typedAs: item.stem)
             var shouldApply = false
             var computedConfidence = 0.0
 
@@ -269,7 +276,17 @@ public struct CharacterEngine: Sendable {
                     || (nextIsForeign && !prevIsTurkish)
                     || (sentLang.foreignCount > sentLang.turkishCount)
 
-                if !item.result.originalIsValid {
+                if isTurkishInflection {
+                    // `kartiniz`, `suresi`: Turkish words that merely look like an English word with a suffix.
+                    let marginOverRunnerUp = bestAlt.score - secondScore
+                    let marginOverOrig = bestAlt.score - origScore
+                    if !isEmbeddedInForeignContext,
+                       marginOverRunnerUp >= config.runnerUpMargin,
+                       !item.result.originalIsValid || marginOverOrig >= config.englishCollisionMargin {
+                        shouldApply = true
+                        computedConfidence = sigmoidConfidence(min(marginOverRunnerUp, max(marginOverOrig, 0.0)) + 0.6)
+                    }
+                } else if !item.result.originalIsValid {
                     let hasTurkishContext =
                         prevIsTurkish || nextIsTurkish || (sentLang.turkishCount >= 1 && sentLang.foreignCount == 0)
                     let bestUni = frequencyTable.unigramLog10(bestAlt.candidate)
@@ -298,10 +315,13 @@ public struct CharacterEngine: Sendable {
             } else if item.result.originalIsValid {
                 let marginOverOrig = bestAlt.score - origScore
                 let marginOverRunnerUp = bestAlt.score - secondScore
-                if marginOverOrig >= config.originalValidOverrideThreshold,
+                let threshold = isRareComparedWith(bestAlt.candidate, typed: item.stem)
+                    ? config.rareOriginalOverrideThreshold
+                    : config.originalValidOverrideThreshold
+                if marginOverOrig >= threshold,
                    marginOverRunnerUp >= config.runnerUpMargin {
                     shouldApply = true
-                    computedConfidence = sigmoidConfidence(marginOverOrig - config.originalValidOverrideThreshold + 0.8)
+                    computedConfidence = sigmoidConfidence(marginOverOrig - threshold + 0.8)
                 }
             } else {
                 // Original invalid, 2+ valid Turkish candidates, not in English wordlist
@@ -485,6 +505,42 @@ public struct CharacterEngine: Sendable {
         }
         guard let best, best.score >= minimumUnigramLog10, best.score - runnerUp >= requiredLead else { return nil }
         return best.candidate
+    }
+
+    /// Returns `true` when a valid word is so rare next to its Turkish alternative that it was hardly meant
+    /// (`bos`, a printing mark, next to `boş`). Capitalized words may be names and need more evidence.
+    private func isRareComparedWith(_ candidate: String, typed: String) -> Bool {
+        let maximumTypedUnigramLog10 = -5.5
+        let requiredLead = typed.first?.isUppercase == true ? 2.0 : 1.5
+        let typedScore = frequencyTable.unigramLog10(typed)
+        return typedScore <= maximumTypedUnigramLog10
+            && frequencyTable.unigramLog10(candidate) - typedScore >= requiredLead
+    }
+
+    /// Returns `true` when a word that looks like an English stem with a Turkish suffix is really an inflected
+    /// Turkish word: the same split also yields a Turkish stem (`kart|ınız`, `süre|si`, `gün|lerde`).
+    ///
+    /// Mixed words fail this check, because their only Turkish reading splits elsewhere (`cost|u` but
+    /// `coş|tu`) or needs an obscure stem (`log|larini` but `loğ|larını`).
+    private func isInflectedTurkishStem(_ candidate: String, typedAs typed: String) -> Bool {
+        let minimumChangedStemUnigramLog10 = -5.5
+        let commonWordUnigramLog10 = -5.3
+        let candidateScore = frequencyTable.unigramLog10(candidate)
+        let isAttested = candidateScore > TurkishFrequencyTable.unseenUnigramLog10
+
+        return englishWordlist.foreignStemLengths(in: typed).contains { length in
+            let stem = TurkishLocale.lowercased(String(candidate.prefix(length)))
+            guard dictionary.contains(stem) else { return false }
+
+            if stem == typed.prefix(length).lowercased() {
+                // Capitalized words may be foreign names (`Urbani`), so they need evidence of their own.
+                let suffix = typed.dropFirst(length)
+                return isAttested || typed.first?.isLowercase == true
+                    || suffix.hasPrefix("lar") || suffix.hasPrefix("ler")
+            }
+            return candidateScore >= commonWordUnigramLog10
+                || (isAttested && frequencyTable.unigramLog10(stem) >= minimumChangedStemUnigramLog10)
+        }
     }
 
     /// Returns `true` when the frequency table supports the typed spelling over every Turkish alternative.

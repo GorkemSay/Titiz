@@ -91,6 +91,33 @@ struct CharacterEngineTests {
         }
     }
 
+    @Test("Turkish words that only look like an English stem plus suffix are restored, mixed words are not")
+    func englishLookingTurkishInflections() {
+        let restored = [
+            ("Oturum suresi doldu.", "Oturum süresi doldu."),
+            ("Kartiniz reddedildi.", "Kartınız reddedildi."),
+            ("Fontlari yukle", "Fontları yükle"),
+            ("Dugmeyi basili tut.", "Düğmeyi basılı tut.")
+        ]
+        for (input, expected) in restored {
+            #expect(Self.engine.correct(input, mode: .character).correctedText == expected)
+        }
+
+        for mixed in ["loglarini", "loglari", "taski", "testini", "diskini", "commitlerini"] {
+            let result = Self.engine.correct("Yeni \(mixed) kontrol ettik.", mode: .character)
+            #expect(result.correctedText == "Yeni \(mixed) kontrol ettik.")
+        }
+    }
+
+    @Test("A rare valid word yields to a far more common Turkish spelling, capitalized words need more evidence")
+    func rareValidOriginals() {
+        #expect(Self.engine.correct("Listeniz bos.", mode: .character).correctedText == "Listeniz boş.")
+        #expect(
+            Self.engine.correct("Dun aksam Kusum hakkinda konustuk.", mode: .character).correctedText
+                == "Dün akşam Kusum hakkında konuştuk."
+        )
+    }
+
     @Test("Bucket 1 restores unambiguous ASCII words including 8+-mutable-char Turkish words")
     func bucket1Restoration() {
         let result = Self.engine.correct(
