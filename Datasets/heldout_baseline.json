@@ -3,46 +3,46 @@
   "scores": {
     "names": {
       "foreignNamesDamaged": 0.237,
-      "unseenForeignNamesDamaged": 0.235,
-      "turkishNamesMissed": 3.382,
-      "unseenTurkishNamesMissed": 5.769,
+      "unseenForeignNamesDamaged": 0.118,
+      "turkishNamesMissed": 2.899,
+      "unseenTurkishNamesMissed": 4.808,
       "turkishSuffixesMissed": 2.632,
       "numericSuffixesMissed": 0.0
     },
     "dev": {
-      "recall": 97.858,
-      "precision": 99.856,
-      "sentenceExact": 91.38,
-      "turkishCorrupted": 0.005,
+      "recall": 98.644,
+      "precision": 99.901,
+      "sentenceExact": 94.51,
+      "turkishCorrupted": 0.004,
       "englishCorrupted": 0.0,
-      "suggestionsPer100Words": 1.163,
+      "suggestionsPer100Words": 1.164,
       "spellingLinesChanged": 2.67,
       "combinedLinesChanged": 2.71
     },
     "everyday-dev": {
-      "recall": 98.88,
+      "recall": 99.16,
       "precision": 100.0,
-      "sentenceExact": 96.262,
-      "lowercaseRecall": 98.873,
+      "sentenceExact": 97.196,
+      "lowercaseRecall": 99.155,
       "lowercasePrecision": 100.0,
       "turkishCorrupted": 0.0
     },
     "test": {
-      "recall": 97.93,
-      "precision": 99.85,
-      "sentenceExact": 91.85,
+      "recall": 98.595,
+      "precision": 99.921,
+      "sentenceExact": 94.42,
       "turkishCorrupted": 0.007,
       "englishCorrupted": 0.002,
       "suggestionsPer100Words": 1.22,
       "spellingLinesChanged": 2.46,
-      "combinedLinesChanged": 2.52
+      "combinedLinesChanged": 2.53
     },
     "everyday-test": {
-      "recall": 98.588,
-      "precision": 99.714,
-      "sentenceExact": 95.146,
-      "lowercaseRecall": 98.291,
-      "lowercasePrecision": 99.711,
+      "recall": 98.87,
+      "precision": 100.0,
+      "sentenceExact": 96.117,
+      "lowercaseRecall": 98.575,
+      "lowercasePrecision": 100.0,
       "turkishCorrupted": 0.0
     }
   }

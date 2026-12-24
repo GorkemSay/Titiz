@@ -23,6 +23,7 @@ public struct CharacterEngine: Sendable {
     private let englishWordlist: EnglishWordlist
     private let frequencyTable: TurkishFrequencyTable
     private let asciiFoldedTurkishEntities: Set<String>
+    private let contextModel: ContextModel
     private let decisionModel: DecisionModel
     private let config: CharacterEngineConfiguration
 
@@ -31,6 +32,7 @@ public struct CharacterEngine: Sendable {
         gpaScorer: GPAScorer,
         englishWordlist: EnglishWordlist,
         frequencyTable: TurkishFrequencyTable,
+        contextModel: ContextModel,
         decisionModel: DecisionModel,
         asciiFoldedTurkishEntities: Set<String> = [],
         config: CharacterEngineConfiguration = .default
@@ -40,6 +42,7 @@ public struct CharacterEngine: Sendable {
         self.englishWordlist = englishWordlist
         self.frequencyTable = frequencyTable
         self.asciiFoldedTurkishEntities = asciiFoldedTurkishEntities
+        self.contextModel = contextModel
         self.decisionModel = decisionModel
         self.config = config
     }
@@ -77,6 +80,8 @@ public struct CharacterEngine: Sendable {
         let previous: Double
         let next: Double
         let pattern: Double
+        /// Fit with the wider context, or `nil` for a spelling that the context model never saw.
+        let context: Double?
     }
 
     private struct AppliedEditDraft {
@@ -262,13 +267,21 @@ public struct CharacterEngine: Sendable {
         var scoringStems = provisionalChainStems.merging(updatedStems) { _, committed in committed }
         let languages = ContextLanguages { [self] in contextLanguage(of: $0) }
         var sentenceLanguages = SentenceLanguageCounter(tokens: tokens) { languages.language(of: $0) }
+        let contextSentences = pendingBucket2.isEmpty ? [:] : contextSentences(
+            of: tokens,
+            pending: pendingBucket2,
+            updatedStems: updatedStems
+        )
         for item in pendingBucket2 {
             let tokenIdx = item.tokenIndex
             let prevWord = neighborStem(before: tokenIdx, in: tokens, updatedStems: scoringStems)
             let nextWord = neighborStem(after: tokenIdx, in: tokens, updatedStems: scoringStems)
 
             let candidateList = [item.stem] + item.result.validAlternatives
-            let scoredCandidates: [ScoredCandidate] = candidateList.map { cand in
+            let contextScores = contextSentences[tokenIdx].map {
+                contextModel.scores(of: candidateList, at: $0.position, in: $0.sentence.words)
+            }
+            let scoredCandidates: [ScoredCandidate] = candidateList.enumerated().map { position, cand in
                 let uni = frequencyTable.unigramLog10(cand)
                 let biPrev = prevWord.map { frequencyTable.pmiBoost(previous: $0, current: cand) } ?? 0.0
                 let biNext = nextWord.map { frequencyTable.pmiBoost(previous: cand, current: $0) } ?? 0.0
@@ -279,12 +292,14 @@ public struct CharacterEngine: Sendable {
                 )
                 let total = uni + config.bigramWeight * (biPrev + biNext) + config.gpaWeight * gpaAgree
                 return ScoredCandidate(
-                    candidate: cand, score: total, previous: biPrev, next: biNext, pattern: gpaAgree
+                    candidate: cand, score: total, previous: biPrev, next: biNext, pattern: gpaAgree,
+                    context: uni > TurkishFrequencyTable.unseenUnigramLog10 ? contextScores?[position] : nil
                 )
             }
 
             let origScore = scoredCandidates[0].score
             let rankedAlternatives = scoredCandidates.dropFirst().sorted { lhs, rhs in
+                if lhs.context != rhs.context { return lhs.context ?? -.infinity > rhs.context ?? -.infinity }
                 if lhs.score != rhs.score { return lhs.score > rhs.score }
                 return lhs.candidate < rhs.candidate
             }
@@ -353,7 +368,9 @@ public struct CharacterEngine: Sendable {
                     item.source == .attestedAsTyped ? 1 : 0,
                     item.source == .seenInText ? 1 : 0,
                     item.source == .builtFromKnownParts ? 1 : 0,
-                    clamped(beginningLead(of: bestAlt.candidate, over: item.stem), to: 3)
+                    clamped(beginningLead(of: bestAlt.candidate, over: item.stem), to: 3),
+                    contextLead(of: bestAlt, over: [typed]),
+                    contextLead(of: bestAlt, over: rankedAlternatives.filter { $0.candidate != bestAlt.candidate })
                 ])
                 let probability = decisionModel.probability(evidence)
                 // An English word among mostly foreign words stays, whatever the model says.
@@ -381,6 +398,11 @@ public struct CharacterEngine: Sendable {
                 let isOnlyReading = isTurkishInflection
                     && !item.result.originalIsValid && rankedAlternatives.count == 1
                 shouldApply = !isInForeignText && !isObscure && !lacksTurkishContext
+                    && (isEnglishWord || !isCommonWordThatMayFit(
+                        typed,
+                        insteadOf: bestAlt,
+                        sentenceLength: contextSentences[tokenIdx]?.sentence.words.count ?? 0
+                    ))
                     && (isOnlyReading || probability >= threshold)
                 computedConfidence = min(max(probability, 0.5), 0.99)
                 onDecision?(DecisionReport(
@@ -723,6 +745,76 @@ public struct CharacterEngine: Sendable {
     }
 
     // MARK: - Private Context Helpers
+
+    /// The words of one sentence; a class, so that its words can share it.
+    private final class ContextSentence {
+        var words: [ContextModel.Word] = []
+    }
+
+    /// Splits the text into sentences for the context model, the same way as `scripts/train-context-model.cpp`.
+    private func contextSentences(
+        of tokens: [Token],
+        pending: [PendingBucket2Item],
+        updatedStems: [Int: String]
+    ) -> [Int: (sentence: ContextSentence, position: Int)] {
+        // An undecided word is known when any of its spellings is.
+        let alternatives = Dictionary(uniqueKeysWithValues: pending.map { ($0.tokenIndex, $0.result.validAlternatives) })
+        func word(at index: Int, _ text: String) -> ContextModel.Word {
+            let spellings = [updatedStems[index] ?? text] + (alternatives[index] ?? [])
+            return ContextModel.Word(text, isKnown: spellings.contains {
+                frequencyTable.unigramLog10($0) > TurkishFrequencyTable.unseenUnigramLog10
+            })
+        }
+
+        var result: [Int: (sentence: ContextSentence, position: Int)] = [:]
+        var sentence = ContextSentence()
+        for (index, token) in tokens.enumerated() {
+            switch token.kind {
+            case .word, .apostropheWord:
+                result[index] = (sentence, sentence.words.count)
+                sentence.words.append(word(at: index, token.stemText))
+            case .protectedSpan(.numericOrVersion):
+                sentence.words.append(.number)
+            case .protectedSpan(.allCapsAcronym), .protectedSpan(.camelOrMixedIdentifier):
+                result[index] = (sentence, sentence.words.count)
+                sentence.words.append(word(at: index, token.text))
+            case .whitespace:
+                if token.text.contains(where: \.isNewline) { sentence = ContextSentence() }
+            case .punctuation:
+                if token.text.contains(where: ".!?;:\"".contains) { sentence = ContextSentence() }
+            case .protectedSpan:
+                sentence = ContextSentence()
+            }
+        }
+        return result
+    }
+
+    /// Whether the typed word is so common in Turkish that the context and the direct neighbors have to speak
+    /// against it more clearly (`oldu` and `öldü`). The most common words need odds of about 20 to 1.
+    private func isCommonWordThatMayFit(
+        _ typed: ScoredCandidate,
+        insteadOf best: ScoredCandidate,
+        sentenceLength: Int
+    ) -> Bool {
+        guard let typedFit = typed.context, let bestFit = best.context else { return false }
+        let requiredLead = 3 * min(max(frequencyTable.unigramLog10(typed.candidate) + 4.5, 0), 1)
+        // In a sentence of two words, the only neighbor is all the context there is and must not count twice.
+        let neighborLead = sentenceLength > 2
+            ? (best.previous + best.next - typed.previous - typed.next) * log(10)
+            : 0
+        return requiredLead > 0 && bestFit - typedFit + neighborLead < requiredLead
+    }
+
+    /// How much better `best` fits the wider context than the best of `others`, as log odds. A spelling that the
+    /// context model never saw is judged by its frequency instead.
+    private func contextLead(of best: ScoredCandidate, over others: [ScoredCandidate]) -> Double {
+        guard !others.isEmpty else { return 0 }
+        let lead = others.map { other in
+            if let own = best.context, let rival = other.context { return own - rival }
+            return (frequencyTable.unigramLog10(best.candidate) - frequencyTable.unigramLog10(other.candidate)) * log(10)
+        }.min() ?? 0
+        return clamped(lead, to: 9) / 3
+    }
 
     /// Runs exact Viterbi DP over contiguous chains of 2+ adjacent `PendingBucket2Item`s so
     /// neighboring ambiguous tokens (e.g. `uc gun`, `on uc`, `ic isleri`) inform each other's

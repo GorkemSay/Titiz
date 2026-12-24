@@ -685,3 +685,31 @@ Target gates (from `SPEC.md` Phase 2):
 - **What is left:** of 955 `dev` errors, about 210 are suffixes after foreign names and most others need more context than word pairs give.
 - **Verification:** `swift test` — Passed (96 / 96 tests in 15 suites, 2 new). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.549 ms`, Document `p50 = 73.850 ms`). The app window was not checked by hand.
 - `SPEC.md` — Verified present and unmodified.
+
+## Engine Improvements Step 4 — Stronger Context
+
+- **Change:** a new context model (`ContextModel.swift`, `context_model.bin`, 16 MB) judges which spelling fits up to seven words on each side. Before, only word pairs counted. It ranks the spellings and is new evidence for the decision model.
+- **Training text:** about 11.8 million lines of Turkish mC4 (web pages) and 0.7 million Tatoeba sentences. The Leipzig server used for `tr_freq.bin` was down. The file holds hashed numeric weights only, and no words were added by hand.
+- **On unseen lines of that text:** `98.90%` of ambiguous words right, against `96.57%` for always taking the most common spelling.
+- **`test` halves, Step 3 -> Step 4:**
+
+  | | macOS | Everyday |
+  | --- | --- | --- |
+  | Recall | `97.93% -> 98.60%` | `98.59% -> 98.87%` |
+  | Precision | `99.85% -> 99.92%` | `99.71% -> 100%` |
+  | Exact texts | `91.85% -> 94.42%` | `95.15% -> 96.12%` |
+  | Correct Turkish corrupted | `0.007% -> 0.007%` | `0% -> 0%` |
+  | English corrupted | `0.002% -> 0.002%` | - |
+
+  Foreign names damaged unchanged at `0.237%`; Turkish names missed `3.38% -> 2.90%`. `dev` errors `955 -> 605`.
+- **Common words need clear support:** `oldu` only becomes `öldü` when context and neighbors speak for it (`Kedim dün öldü`, but `Dün oldu`).
+- **Unknown neighbors** (`Darci`) share one hash. Their own hashes hit weights of unrelated words and disturbed the words beside them.
+- **Settings:** limit for possible names `0.90 -> 0.88`; `0.85` damaged one more foreign name. The decision model trains for 30 rounds instead of 12.
+- **Costs:** the app grows by 16 MB and long texts take about 5% longer.
+- **Caveats:**
+  - The aggregate `test` scores were seen during development; settings were chosen on `dev`.
+  - The everyday half is small; its gain is about one word.
+  - Web pages may contain some of the macOS texts, which would flatter that column slightly.
+- **What is left:** about 210 of the 605 `dev` errors are suffixes after foreign names, left alone on purpose. Many others are single-word labels without any context (`Sağ`, `Çöp`).
+- **Verification:** `swift test` — Passed (98 / 98 tests in 15 suites, 2 new). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.959 ms`, Document `p50 = 80.028 ms`). The app window was not checked by hand.
+- `SPEC.md` — Verified present and unmodified.

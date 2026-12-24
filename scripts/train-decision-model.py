@@ -31,7 +31,7 @@ spec.loader.exec_module(heldout)
 
 # Interface text is plentiful but unlike everyday prose: there `is` and `mac` are usually English words.
 GROUP_WEIGHTS = {"everyday-folded": 8, "everyday-lowercase": 8, "name": 5}
-FOLDS, EPOCHS, L2, RATE = 5, 12, 1e-4, 0.06
+FOLDS, EPOCHS, L2, RATE = 5, 30, 1e-4, 0.06
 WORKERS = max(1, (os.cpu_count() or 2) // 2)
 
 
@@ -138,7 +138,7 @@ def predict(model, evidence):
 def main():
     parser = argparse.ArgumentParser(description="Train the decision model of Titiz")
     parser.add_argument("--threshold", type=float, default=0.7)
-    parser.add_argument("--careful-threshold", type=float, default=0.9)
+    parser.add_argument("--careful-threshold", type=float, default=0.88)
     parser.add_argument("--show", type=int, default=0, metavar="N", help="list the N most common damaged words")
     options = parser.parse_args()
 

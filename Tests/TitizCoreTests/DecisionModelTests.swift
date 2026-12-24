@@ -48,6 +48,23 @@ struct DecisionModelTests {
         #expect(result.correctedText == "Bu kötü mü görünüyor?")
     }
 
+    @Test("The words around it decide which spelling is meant")
+    func widerContext() {
+        #expect(corrected("Yeni calisma arkadasimiz pazartesi gunu ise basliyor.").hasSuffix("günü işe başlıyor."))
+        #expect(corrected("Hava guzel ise disari cikalim.") == "Hava güzel ise dışarı çıkalım.")
+        #expect(corrected("Bu nasil oldu?") == "Bu nasıl oldu?")
+        #expect(corrected("Kedim dun oldu.") == "Kedim dün öldü.")
+        // Too little context to turn one common word into another.
+        #expect(corrected("Dun oldu.") == "Dün oldu.")
+    }
+
+    @Test("An unknown name does not disturb the words beside it", arguments: ["Darci", "Zyqx", "Brkljac"])
+    func unknownNeighbors(name: String) throws {
+        let engine = TitizEngine()
+        try engine.personalDictionaryStore.add(term: name)
+        #expect(engine.correct("\(name) aksam geldi.", mode: .character).correctedText == "\(name) akşam geldi.")
+    }
+
     @Test("Every decision reports evidence that matches the bundled model")
     func evidenceMatchesModel() {
         let reports = Self.engine.characterDecisions(in: "Bu is yarin aksam bitecek.")
