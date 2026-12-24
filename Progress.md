@@ -542,3 +542,20 @@ Target gates (from `SPEC.md` Phase 2):
 - **Tests:** 3 known failures now pass; 14 regression cases and 2 unit tests added.
 - **Verification:** `swift test` — Passed (79 / 79 tests in 13 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.016 ms`). Baseline updated.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 10 — Turkish Sentences in Capitals and Clearly Turkish Quotes Are Restored
+
+- **Exception to `SPEC.md` (Tier 0):** `SPEC.md` protects ALL-CAPS acronyms and quoted short UI labels. Both stay protected, except when the text is clearly Turkish, as defined below. Approved as part of the v1.2.1 plan; `SPEC.md` itself is not edited.
+- **Implemented Changes (new `ProtectedTurkishText.swift`; `CharacterEngine.swift`, `CandidateGenerator.swift`, `TurkishApostropheSuffixRestorer.swift`):**
+  - Two or more neighboring words in capitals are restored when Turkish words outnumber foreign ones: `LUTFEN KAPIYI ACIK BIRAKMAYIN`, `COK GUZEL bir gun`. A sentence of one capitalized word is restored only if the word is long and common (`TESEKKURLER!`).
+  - Quoted labels are restored when at least one word is clearly Turkish and none is foreign: `"Gorusuruz"`, `"Iyi Geceler"`.
+  - Unchanged: single acronyms (`TDK`, `API`), known acronyms inside Turkish capitals (`IBAN`, `PIN`, `USB`), English capitals, `"Search"`, `"Save As"`, `"Inception"`, Personal Dictionary terms.
+  - Suffixes in capitals follow vowel harmony (`TURKIYE'NIN -> TÜRKİYE'NİN`, `2024'UN -> 2024'ÜN`).
+  - Only the character stage may change these words; `Yazım` rules still skip them.
+  - **Trade-off:** in Turkish capitals, names that Hunspell accepts as Turkish get a dotted `İ` (`BIDEN -> BİDEN`, `MARTIN -> MARTİN`).
+  - **Still open:** short ambiguous words in capitals (`AG`, `AC`, `SU`, `ON`); loanwords missing from Hunspell (`INTERNETE`); quotes containing an English-looking word (`"Dosya Ac"`).
+- **Capitals check** (5,000 `dev` lines converted to capitals): recall `93.87%` (the same lines in normal case: `96.06%`); correct capitals changed: 14 of 44,245 words; English in capitals changed: 5 of 51,854 words. 2,652 foreign names: 61 changed inside Turkish capitals, 53 of them only `I -> İ`; 6 changed in quotes, against 10 without quotes.
+- **Held-out (`test` half):** recall `96.13% -> 96.14%`, exact sentences `85.42% -> 85.45%`; all other `test` scores and name probes unchanged. `dev` suggestions `9.971 -> 9.973` per 100 words.
+- **Tests:** 2 known failures now pass; 17 regression cases and 2 unit tests added.
+- **Verification:** `swift test` — Passed (81 / 81 tests in 13 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.220 ms`). Baseline updated.
+- `SPEC.md` — Verified present and unmodified.

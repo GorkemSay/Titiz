@@ -72,6 +72,7 @@ public enum TurkishApostropheSuffixRestorer {
     public static func restoreSuffixIfApplicable(
         for token: Token,
         finalStem: String,
+        isTurkishCapitals: Bool = false,
         englishWordlist: EnglishWordlist,
         dictionary: HunspellDictionary
     ) -> String? {
@@ -79,7 +80,15 @@ public enum TurkishApostropheSuffixRestorer {
             return nil
         }
 
-        // Only evaluate lowercase ASCII suffixes so existing Turkish diacritics and ALL-CAPS suffixes are untouched.
+        if isTurkishCapitals, suffix.allSatisfy(\.isUppercase) {
+            let numeral = TurkishNumeralReading.lastWord(of: finalStem)
+            guard numeral != nil
+                || isConfirmedTurkishStem(finalStem, englishWordlist: englishWordlist, dictionary: dictionary)
+            else { return nil }
+            return restoredCapitals(suffix, after: numeral ?? finalStem)
+        }
+
+        // Only evaluate lowercase ASCII suffixes so existing Turkish diacritics and other ALL-CAPS suffixes are untouched.
         guard !suffix.isEmpty, suffix.allSatisfy({ $0.isASCII && $0.isLowercase }) else {
             return nil
         }
@@ -110,16 +119,27 @@ public enum TurkishApostropheSuffixRestorer {
 
     // MARK: - Private Helpers
 
+    /// `NIN` -> `NİN` after `TÜRKİYE`, unless that would remove a Turkish character that was typed.
+    private static func restoredCapitals(_ suffix: String, after word: String) -> String? {
+        let typed = TurkishLocale.asciiFolded(suffix).lowercased()
+        guard let result = spelling(of: typed, after: word).map(TurkishLocale.uppercased), result != suffix,
+              zip(suffix, result).allSatisfy({ $0 == $1 || CandidateGenerator.turkishCounterpart(for: $0) == $1 })
+        else { return nil }
+        return result
+    }
+
     private static func restored(_ suffix: String, after word: String) -> String? {
+        guard let result = spelling(of: suffix, after: word), result != suffix else { return nil }
+        return result
+    }
+
+    /// The Turkish spelling of an ASCII `suffix`, or `nil` if it does not fit the word before it.
+    private static func spelling(of suffix: String, after word: String) -> String? {
         guard let harmony = harmonyClass(for: word), let last = TurkishLocale.lowercased(word).last else {
             return nil
         }
         let isVoiceless = "fstkçşhp".contains(last)
-        guard let result = parse(suffix[...], slot: 0, harmony: harmony, isAfterVoiceless: isVoiceless),
-              result != suffix else {
-            return nil
-        }
-        return result
+        return parse(suffix[...], slot: 0, harmony: harmony, isAfterVoiceless: isVoiceless)
     }
 
     /// Turkish suffixes in the order they attach; every slot is optional.

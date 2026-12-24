@@ -8,19 +8,19 @@
       "numericSuffixesMissed": 0.0
     },
     "dev": {
-      "recall": 95.857,
+      "recall": 95.877,
       "precision": 99.027,
-      "sentenceExact": 83.99,
+      "sentenceExact": 84.02,
       "turkishCorrupted": 0.015,
       "englishCorrupted": 0.0,
-      "suggestionsPer100Words": 9.971,
+      "suggestionsPer100Words": 9.973,
       "spellingLinesChanged": 2.67,
       "combinedLinesChanged": 2.81
     },
     "test": {
-      "recall": 96.13,
+      "recall": 96.141,
       "precision": 99.033,
-      "sentenceExact": 85.42,
+      "sentenceExact": 85.45,
       "turkishCorrupted": 0.018,
       "englishCorrupted": 0.006,
       "suggestionsPer100Words": 10.336,

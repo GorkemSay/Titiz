@@ -118,6 +118,39 @@ struct CharacterEngineTests {
         )
     }
 
+    @Test("Turkish sentences in capitals and clearly Turkish quotes are restored, acronyms and labels are not")
+    func capitalsAndQuotes() {
+        let samples = [
+            ("LUTFEN KAPIYI ACIK BIRAKMAYIN", "LÜTFEN KAPIYI AÇIK BIRAKMAYIN"),
+            ("IBAN VE TC KIMLIK NUMARANIZI GIRINIZ", "IBAN VE TC KİMLİK NUMARANIZI GİRİNİZ"),
+            ("\"Gorusuruz\" dedi ve gitti.", "\"Görüşürüz\" dedi ve gitti."),
+            ("\"Search\" dugmesine bas.", "\"Search\" düğmesine bas.")
+        ]
+        for (input, expected) in samples {
+            #expect(Self.engine.correct(input, mode: .character).correctedText == expected)
+        }
+        for untouched in ["TDK", "NATO API SQL USB", "PLEASE DO NOT ENTER THIS ROOM", "SIEMENS", "AÇIK KAPI SINIRI"] {
+            #expect(Self.engine.correct(untouched, mode: .character).correctedText == untouched)
+        }
+    }
+
+    @Test("Personal Dictionary terms stay as typed inside capitals and quotes")
+    func capitalsRespectPersonalDictionary() {
+        let result = Self.engine.correct(
+            "GUNES YAZILIM ILE CALISIYORUZ",
+            mode: .character,
+            additionalPersonalTerms: ["GUNES"]
+        )
+        #expect(result.correctedText == "GUNES YAZILIM İLE ÇALIŞIYORUZ")
+
+        let quoted = Self.engine.correct(
+            "\"Gunes\" dugmesine bas.",
+            mode: .character,
+            additionalPersonalTerms: ["Gunes"]
+        )
+        #expect(quoted.correctedText == "\"Gunes\" düğmesine bas.")
+    }
+
     @Test("Bucket 1 restores unambiguous ASCII words including 8+-mutable-char Turkish words")
     func bucket1Restoration() {
         let result = Self.engine.correct(

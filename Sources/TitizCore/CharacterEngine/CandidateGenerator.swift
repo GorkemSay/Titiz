@@ -58,8 +58,11 @@ public enum CandidateGenerator {
         return mutableIndices
     }
 
-    /// Validates `candidate` against Hunspell, handling TitleCase words (`Dışarı` -> `dışarı`).
+    /// Validates `candidate` against Hunspell, handling TitleCase (`Dışarı` -> `dışarı`) and all-caps words.
     public static func isValidTurkishWord(_ candidate: String, dictionary: HunspellDictionary) -> Bool {
+        if isAllCaps(candidate) {
+            return allCapsSpellings(of: candidate).contains { dictionary.contains($0, assumeNFC: true) }
+        }
         if dictionary.contains(candidate) {
             return true
         }
@@ -126,7 +129,14 @@ public enum CandidateGenerator {
             )
         }
 
-        let batchFlags = dictionary.containsBatch(probePool, assumeNFC: true)
+        // `İSTANBUL` is only valid as `İstanbul`, `KAPI` as `kapı`; an all-caps `I` always reads as `ı` here.
+        let batchFlags: [Bool]
+        if isAllCaps(word) {
+            let flags = dictionary.containsBatch(probePool.flatMap(allCapsSpellings), assumeNFC: true)
+            batchFlags = probePool.indices.map { flags[$0 * 2] || flags[$0 * 2 + 1] }
+        } else {
+            batchFlags = dictionary.containsBatch(probePool, assumeNFC: true)
+        }
         let origValid = batchFlags[0]
         var validAlternatives: [String] = []
         for idx in 1..<probePool.count where batchFlags[idx] {
@@ -149,7 +159,7 @@ public enum CandidateGenerator {
         let chars = Array(word)
         let mutableIndices = mutablePositions(in: chars)
         guard !mutableIndices.isEmpty, mutableIndices.count <= maxExhaustiveMutableCount,
-              !chars.dropFirst().contains(where: \.isUppercase),
+              isAllCaps(word) || !chars.dropFirst().contains(where: \.isUppercase),
               !chars.contains(where: { "qwxQWX".contains($0) }),
               chars.prefix(3).contains(where: { frontVowels.contains($0) || backVowels.contains($0) })
         else { return [] }
@@ -341,6 +351,15 @@ public enum CandidateGenerator {
             }
         }
         return result
+    }
+
+    static func isAllCaps(_ word: String) -> Bool {
+        word.count >= 2 && word.allSatisfy(\.isUppercase)
+    }
+
+    private static func allCapsSpellings(of word: String) -> [String] {
+        let lowered = TurkishLocale.lowercased(word)
+        return [lowered, TurkishLocale.capitalizedFirstCharacter(lowered)]
     }
 
     private static func isTitleCase(_ word: String) -> Bool {

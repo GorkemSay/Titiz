@@ -100,11 +100,17 @@ public struct CharacterEngine: Sendable {
         var pendingSuggestions: [Int: [String]] = [:]
         var intraDocCache: [String: CandidateGenerationResult] = [:]
 
+        let restorableProtected = ProtectedTurkishText(
+            dictionary: dictionary,
+            englishWordlist: englishWordlist,
+            frequencyTable: frequencyTable
+        ).restorableIndices(in: tokens)
+
         // Pass 1: Evaluate all eligible unprotected tokens; apply Bucket 1 immediately so Pass 2
         // sees restored neighboring Turkish words for bigram disambiguation.
         for index in tokens.indices {
             let token = tokens[index]
-            guard !token.isProtected else { continue }
+            guard !token.isProtected || restorableProtected.contains(index) else { continue }
 
             let stem: String
             switch token.kind {
@@ -174,17 +180,17 @@ public struct CharacterEngine: Sendable {
                 continue
             }
 
-            let isASCIIFoldedTurkishEntity = asciiFoldedTurkishEntities.contains(stem)
+            let isTurkishEntity = isASCIIFoldedTurkishEntity(stem)
 
             // A word that is attested exactly as typed is most likely a foreign name (`Icardi`, `Sato`):
             // offer the Turkish form as a suggestion instead of applying it.
-            if !genResult.originalIsValid, !isASCIIFoldedTurkishEntity,
+            if !genResult.originalIsValid, !isTurkishEntity,
                isAttestedAsTyped(stem, alternatives: genResult.validAlternatives) {
                 pendingSuggestions[index] = genResult.validAlternatives
                 continue
             }
 
-            let collidesWithEnglish = !isASCIIFoldedTurkishEntity && (
+            let collidesWithEnglish = !isTurkishEntity && (
                 englishWordlist.contains(stem)
                 || englishWordlist.containsForeignStemWithTurkishSuffix(stem)
             )
@@ -253,7 +259,7 @@ public struct CharacterEngine: Sendable {
             guard var bestAlt = rankedAlternatives.first else { continue }
             let secondScore = rankedAlternatives.count > 1 ? rankedAlternatives[1].score : -Double.greatestFiniteMagnitude
 
-            let isEnglishWord = !asciiFoldedTurkishEntities.contains(item.stem) && (
+            let isEnglishWord = !isASCIIFoldedTurkishEntity(item.stem) && (
                 englishWordlist.contains(item.stem)
                 || englishWordlist.containsForeignStemWithTurkishSuffix(item.stem)
             )
@@ -315,7 +321,11 @@ public struct CharacterEngine: Sendable {
             } else if item.result.originalIsValid {
                 let marginOverOrig = bestAlt.score - origScore
                 let marginOverRunnerUp = bestAlt.score - secondScore
-                let threshold = isRareComparedWith(bestAlt.candidate, typed: item.stem)
+                // An `I` typed in capitals says nothing about the dot, so the typed form deserves less trust.
+                let isWeakOriginal = (CandidateGenerator.isAllCaps(item.stem)
+                    && zip(item.stem, bestAlt.candidate).contains { $0 == "I" && $1 == "İ" })
+                    || isRareComparedWith(bestAlt.candidate, typed: item.stem)
+                let threshold = isWeakOriginal
                     ? config.rareOriginalOverrideThreshold
                     : config.originalValidOverrideThreshold
                 if marginOverOrig >= threshold,
@@ -378,6 +388,7 @@ public struct CharacterEngine: Sendable {
                 let restoredSuffix = TurkishApostropheSuffixRestorer.restoreSuffixIfApplicable(
                     for: token,
                     finalStem: finalStem,
+                    isTurkishCapitals: restorableProtected.contains(index),
                     englishWordlist: englishWordlist,
                     dictionary: dictionary
                 )
@@ -504,7 +515,15 @@ public struct CharacterEngine: Sendable {
             }
         }
         guard let best, best.score >= minimumUnigramLog10, best.score - runnerUp >= requiredLead else { return nil }
+        // In capitals, a dotted `İ` alone is no evidence for Turkish: `SIEMENS` is attested as `siemens`.
+        if CandidateGenerator.isAllCaps(stem),
+           TurkishLocale.lowercased(best.candidate).allSatisfy(\.isASCII) { return nil }
         return best.candidate
+    }
+
+    private func isASCIIFoldedTurkishEntity(_ stem: String) -> Bool {
+        asciiFoldedTurkishEntities.contains(stem)
+            || (CandidateGenerator.isAllCaps(stem) && asciiFoldedTurkishEntities.contains(stem.capitalized))
     }
 
     /// Returns `true` when a valid word is so rare next to its Turkish alternative that it was hardly meant
@@ -534,7 +553,7 @@ public struct CharacterEngine: Sendable {
 
             if stem == typed.prefix(length).lowercased() {
                 // Capitalized words may be foreign names (`Urbani`), so they need evidence of their own.
-                let suffix = typed.dropFirst(length)
+                let suffix = typed.dropFirst(length).lowercased()
                 return isAttested || typed.first?.isLowercase == true
                     || suffix.hasPrefix("lar") || suffix.hasPrefix("ler")
             }
