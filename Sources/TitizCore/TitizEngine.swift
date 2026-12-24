@@ -29,6 +29,7 @@ public struct TitizEngine: Sendable {
             englishWordlist: resources.englishWordlist,
             frequencyTable: resources.frequencyTable,
             contextModel: resources.contextModel,
+            letterModel: resources.letterModel,
             decisionModel: resources.decisionModel,
             asciiFoldedTurkishEntities: resources.gazetteer.asciiFoldedTurkishTier2A,
             config: characterConfig

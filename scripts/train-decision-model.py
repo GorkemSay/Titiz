@@ -20,6 +20,7 @@ import math
 import os
 import random
 import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,7 +31,7 @@ heldout = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(heldout)
 
 # Interface text is plentiful but unlike everyday prose: there `is` and `mac` are usually English words.
-GROUP_WEIGHTS = {"everyday-folded": 8, "everyday-lowercase": 8, "name": 5}
+GROUP_WEIGHTS = {"everyday-folded": 8, "everyday-lowercase": 8, "name": 15}
 FOLDS, EPOCHS, L2, RATE = 5, 30, 1e-4, 0.06
 WORKERS = max(1, (os.cpu_count() or 2) // 2)
 
@@ -60,6 +61,12 @@ def training_texts():
         yield gold, gold, "correct"
         if int(heldout.digest(gold)[1], 16) % 2:
             yield partly_folded(gold), gold, "mixed"
+    if heldout.WEB.exists():
+        for gold in json.loads(heldout.WEB.read_text())["dev"]:
+            lower = heldout.lowercase(gold)
+            yield gold.translate(heldout.FOLD), gold, "web"
+            yield lower.translate(heldout.FOLD), lower, "web-lowercase"
+            yield gold, gold, "web-correct"
     for text in corpus["en-dev"]:
         yield text, text, "english"
     for name in names:
@@ -74,7 +81,7 @@ def report(chunk):
     payload = "".join(json.dumps(source) + "\n" for source, _, _ in chunk)
     output = subprocess.run(
         [heldout.BINARY, "--pipe-decisions"], input=payload, capture_output=True, text=True, check=True
-    ).stdout.splitlines()
+    ).stdout.strip("\n").split("\n")
     samples = []
     for (source, gold, group), line in zip(chunk, output, strict=True):
         fold = int(heldout.digest(gold.lower())[:8], 16) % FOLDS
@@ -95,50 +102,42 @@ def report(chunk):
     return samples
 
 
-def expand(x):
-    return x + [x[i] * x[j] for i in range(len(x)) for j in range(i, len(x))]
-
-
-def fit(job):
-    samples, seed = job
+def fit(samples):
+    """One model per fold, each trained on the other folds, and one trained on everything."""
     # Squared 0/1 evidence repeats the evidence itself; the L2 penalty shares the weight between both.
     merged = collections.Counter()
-    for evidence, good, typed_right, group, _, _ in samples:
+    for evidence, good, typed_right, group, fold, _ in samples:
         # Damaging a correct word is worse than leaving a wrong one.
-        merged[tuple(round(v, 2) for v in evidence), good] += (3 if typed_right else 1) * GROUP_WEIGHTS.get(group, 1)
-    rows = [(expand(list(x)), float(good), min(n, 20) ** 0.75) for (x, good), n in merged.items()]
-    size = len(rows[0][0])
-    weights, bias, squares, bias_square = [0.0] * size, 0.0, [1e-3] * size, 1e-3
-    rng = random.Random(seed)
-    for epoch in range(EPOCHS):
-        loss = 0.0
-        rng.shuffle(rows)
-        rate = RATE / (1 + epoch / 4)
-        for x, y, n in rows:
-            active = [(i, v) for i, v in enumerate(x) if v]
-            z = bias + sum(weights[i] * v for i, v in active)
-            error = n * (1 / (1 + math.exp(-max(-30.0, min(30.0, z)))) - y)
-            loss -= n * math.log(max(1e-9, 1 - abs(error) / n))
-            bias_square += error * error
-            bias -= rate * error / math.sqrt(bias_square)
-            for i, v in active:
-                g = error * v + L2 * weights[i]
-                squares[i] += g * g
-                weights[i] -= rate * g / math.sqrt(squares[i])
-    print(f"  fold {seed}: training loss {loss / sum(n for _, _, n in rows):.5f}")
-    return weights, bias
+        weight = (3 if typed_right else 1) * GROUP_WEIGHTS.get(group, 1)
+        merged[fold, good, tuple(round(v, 2) for v in evidence)] += weight
+    rows = [f"{len(samples[0][0])} {len(merged)} {FOLDS}"]
+    for (fold, good, evidence), n in merged.items():
+        values = " ".join(f"{i}:{v}" for i, v in enumerate(evidence) if v)
+        rows.append(f"{fold} {int(good)} {min(n, 20) ** 0.75:.4f} {values} -1:0")
+    with tempfile.TemporaryDirectory() as folder:
+        program = Path(folder) / "fit"
+        subprocess.run(["clang++", "-O3", "-std=c++17", ROOT / "scripts/fit-decision-model.cpp", "-o", program], check=True)
+        output = subprocess.run(
+            [program, str(EPOCHS), str(L2), str(RATE)], input="\n".join(rows), capture_output=True, text=True, check=True
+        ).stdout.splitlines()
+    models = [[float(x) for x in line.split()] for line in output]
+    return [(weights, bias) for bias, *weights in models]
 
 
 def predict(model, evidence):
     weights, bias = model
-    z = bias + sum(w * v for w, v in zip(weights, expand(evidence)))
+    active, size = [(i, v) for i, v in enumerate(evidence) if v], len(evidence)
+    z = bias
+    for position, (i, v) in enumerate(active):
+        row = size + i * size - i * (i - 1) // 2 - i
+        z += weights[i] * v + v * sum(weights[row + j] * other for j, other in active[position:])
     return 1 / (1 + math.exp(-max(-30.0, min(30.0, z))))
 
 
 def main():
     parser = argparse.ArgumentParser(description="Train the decision model of Titiz")
     parser.add_argument("--threshold", type=float, default=0.7)
-    parser.add_argument("--careful-threshold", type=float, default=0.88)
+    parser.add_argument("--careful-threshold", type=float, default=0.8)
     parser.add_argument("--show", type=int, default=0, metavar="N", help="list the N most common damaged words")
     options = parser.parse_args()
 
@@ -149,9 +148,7 @@ def main():
     samples.sort(key=repr)
     print(f"{len(samples)} decisions, {collections.Counter(s[3] for s in samples)}")
 
-    jobs = [([s for s in samples if s[4] != fold], fold) for fold in range(FOLDS)] + [(samples, 99)]
-    with concurrent.futures.ProcessPoolExecutor(WORKERS) as pool:
-        models = list(pool.map(fit, jobs))
+    models = fit(samples)
     scored = [(predict(models[s[4]], s[0]), s) for s in samples]
 
     # Cross-validated: every decision is scored by a model that never saw its text.

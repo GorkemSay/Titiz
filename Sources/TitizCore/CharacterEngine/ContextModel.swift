@@ -3,50 +3,16 @@ import Foundation
 /// Judges which spelling of a word fits the words around it (`acar` or `açar`), up to seven words away.
 ///
 /// A softmax regression over the spellings that share one ASCII form, trained by `scripts/train-context-model.cpp`.
-/// The features must match that file. `context_model.bin` holds hashed weights only, no words:
-/// a 16-byte header (`"TZCX"`, version `UInt16`, bits `UInt16`, limit `Float32`, zero) and `2^bits` `Int8` weights,
-/// stored as `limit * (q / 127)^2` with the sign of `q`.
+/// The features must match that file.
 public struct ContextModel: Sendable {
-    private static let headerSize = 16
     private static let bagRadius = 7
     /// How many features are weighed by the ending of a spelling instead of the whole spelling.
     private static let sharedFeatures = 5
 
-    private let data: Data
-    private let mask: UInt64
-    /// The weight of every stored byte.
-    private let weights: [Double]
+    private let weights: HashedWeights
 
     public static func loadBundled() throws -> ContextModel {
-        guard let url = Bundle.module.url(forResource: "context_model", withExtension: "bin") else {
-            throw CharacterEngineResourceError.missingResource(name: "context_model", extension: "bin")
-        }
-        return try ContextModel(data: Data(contentsOf: url, options: .mappedIfSafe))
-    }
-
-    init(data: Data) throws {
-        func invalid(_ reason: String) -> CharacterEngineResourceError {
-            .invalidResourceFormat(name: "context_model.bin", reason: reason)
-        }
-        guard data.count > Self.headerSize, data.prefix(4).elementsEqual("TZCX".utf8) else {
-            throw invalid("Unexpected header.")
-        }
-        let (version, bits, limit) = data.withUnsafeBytes { raw in
-            (
-                UInt16(littleEndian: raw.loadUnaligned(fromByteOffset: 4, as: UInt16.self)),
-                UInt16(littleEndian: raw.loadUnaligned(fromByteOffset: 6, as: UInt16.self)),
-                Float(bitPattern: UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))
-            )
-        }
-        guard version == 1, (1...30).contains(bits), limit.isFinite, limit > 0,
-              data.count == Self.headerSize + 1 << Int(bits)
-        else { throw invalid("Unsupported version or truncated payload.") }
-        self.data = data
-        self.mask = (1 << UInt64(bits)) - 1
-        self.weights = (0...255).map {
-            let stored = Double(Int8(bitPattern: UInt8($0))) / 127
-            return Double(limit) * stored * abs(stored)
-        }
+        ContextModel(weights: try HashedWeights.loadBundled("context_model", magic: "TZCX"))
     }
 
     /// One word of a sentence as the model sees it: lowercase and without Turkish characters.
@@ -69,15 +35,31 @@ public struct ContextModel: Sendable {
     /// Scores every spelling of the word at `position` of `sentence`. Differences between them are log odds.
     func scores(of spellings: [String], at position: Int, in sentence: [Word]) -> [Double] {
         let features = Self.features(at: position, in: sentence)
-        return data.withUnsafeBytes { raw in
+        return weights.read { weight in
             spellings.map { spelling in
                 let (word, ending) = Self.hashes(of: spelling, folded: false)
                 var sum = 0.0
                 for (index, feature) in features.enumerated() {
-                    let slot = Self.mix(feature, index < Self.sharedFeatures ? ending : word) & mask
-                    sum += weights[Int(raw[Self.headerSize + Int(slot)])]
+                    sum += weight(Self.mix(feature, index < Self.sharedFeatures ? ending : word))
                 }
                 return sum
+            }
+        }
+    }
+
+    /// Scores every spelling of a suffix after an apostrophe (`Apple'ın`). It follows the pronunciation of `word`,
+    /// which the model learned for common names and otherwise judges by the last letters.
+    func suffixScores(of spellings: [String], after word: String, isKnown: Bool) -> [Double] {
+        let scalars = String(String.UnicodeScalarView(word.unicodeScalars.map(Self.lowercase))).unicodeScalars
+        func hash(_ length: Int) -> UInt64 {
+            Self.hashes(of: String(String.UnicodeScalarView(scalars.suffix(length))), folded: false).word
+        }
+        let features = [Self.mix(0, 201), Self.mix(isKnown ? hash(scalars.count) : 2, 202)]
+            + (1...4).map { Self.mix(hash($0), 202 + UInt64($0)) }
+        return weights.read { weight in
+            spellings.map { spelling in
+                let suffix = Self.hashes(of: spelling, folded: false).word
+                return features.reduce(0) { $0 + weight(Self.mix($1, suffix)) }
             }
         }
     }
@@ -150,10 +132,5 @@ public struct ContextModel: Sendable {
         }
     }
 
-    private static func mix(_ a: UInt64, _ b: UInt64) -> UInt64 {
-        var h = (a ^ (b &* 0x9E3779B97F4A7C15)) &* 0xBF58476D1CE4E5B9
-        h ^= h >> 29
-        h = h &* 0x94D049BB133111EB
-        return h ^ (h >> 32)
-    }
+    private static func mix(_ a: UInt64, _ b: UInt64) -> UInt64 { HashedWeights.mix(a, b) }
 }

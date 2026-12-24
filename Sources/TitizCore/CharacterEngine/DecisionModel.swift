@@ -78,8 +78,9 @@ struct DecisionEvidence {
         "previousIsForeign", "nextIsForeign", "previousIsTurkish", "nextIsTurkish",
         "turkishWords", "foreignWords", "typedWithTurkishCharacters",
         "typedIsAttested", "bestIsOnlySeenInText", "bestIsBuiltFromParts", "beginningLead",
-        "contextLeadOverTyped", "contextLeadOverRunnerUp"
-    ]
+        "contextLeadOverTyped", "contextLeadOverRunnerUp", "isKnownEntity", "bestIsGuess",
+        "letterLead", "letterConfidence"
+    ] + PassageEvidence.names
 
     /// In the order of `names`, each roughly between -3 and 3.
     let values: [Double]

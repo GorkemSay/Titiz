@@ -15,7 +15,7 @@ Titiz bundles and incorporates open-source software, linguistic dictionaries, de
 | Turkish Deasciifier GPA decision-list algorithm & pattern table (`gpa_patterns.json`) | `Sources/TitizCore/CharacterEngine/` & `Resources/` | `https://github.com/denizyuret/deasciify` | `master` (`9d44765ed722c597e631824bba423bd5de17559a`, 2016-01-14) | MIT | Integrated — Phase 3 |
 | Bundled English common & technical wordlist (`en_common_tech.txt`) | `Sources/TitizCore/Resources/` | `jeremy-rifkin/Wordlist` + Leipzig `eng_news_2020_100K` | `df67e6e28bc9c8771816846a962500ec20fa5cfd` (2020-11-10) + `eng_news_2020_100K` | MIT & CC BY 4.0 | Integrated — Phase 3 |
 | Turkish unigram & quantized bigram frequency tables (`tr_freq.bin`) | `Sources/TitizCore/Resources/` | Leipzig Corpora Collection (`tur_wikipedia_2021_1M`, `tur_news_2020/2022/2023/2024_1M`, `tur_mixed_2014_1M`) + Tatoeba (`tur_sentences.tsv.bz2`) | `2014–2024 1M` & Tatoeba `2026-12-02` | CC BY 4.0 & CC BY 2.0 FR | Integrated — v1.2.0 |
-| Context model weights (`context_model.bin`) | `Sources/TitizCore/Resources/` | Turkish mC4 (`allenai/c4`, parts 0–15 of 1024) + Tatoeba (`tur_sentences.tsv.bz2`) | Downloaded 2026-12-24 | ODC-BY 1.0 & CC BY 2.0 FR | Integrated |
+| Context and letter model weights (`context_model.bin`, `letter_model.bin`) | `Sources/TitizCore/Resources/` | Turkish mC4 (`allenai/c4`, parts 0–15 of 1024) + Tatoeba (`tur_sentences.tsv.bz2`) | Downloaded 2026-12-24 | ODC-BY 1.0 & CC BY 2.0 FR | Integrated |
 | Collision-filtered entity bundles (`Tier2A`, `Tier2B`, `Tier3`) | `Sources/TitizCore/Resources/` | Wikidata Query Service (`https://query.wikidata.org/sparql`) + `scripts/build-wikidata-entities.py` | Generated 2026-11-20 (`tier2a_entities.txt`: 1,078; `tier2b_entities.txt`: 748; `tier3_entities.txt`: 1,967) | CC0 1.0 | Integrated — Phase 4 |
 
 ---
@@ -174,10 +174,11 @@ domain by waiving all of his or her rights to the work worldwide under copyright
 including all related and neighboring rights, to the extent allowed by law.
 ```
 
-### 7. Context Model Weights
+### 7. Context and Letter Model Weights
 - **Status:** Integrated.
 - **Upstream Sources (downloaded 2026-12-24):**
   - Turkish mC4, parts 0–15 of 1024 (`https://huggingface.co/datasets/allenai/c4`), prepared by the Allen Institute for AI from Common Crawl — Open Data Commons Attribution License 1.0 (`ODC-BY`, `https://opendatacommons.org/licenses/by/1-0/`). Use of Common Crawl content is also subject to its terms of use (`https://commoncrawl.org/terms-of-use`).
   - Tatoeba Turkish Sentences (`https://downloads.tatoeba.org/exports/per_language/tur/tur_sentences.tsv.bz2`) — Creative Commons Attribution 2.0 France (`CC BY 2.0 FR`).
-- **Embedded File:** `Sources/TitizCore/Resources/context_model.bin`, made with `scripts/fetch-context-corpus.sh`, `scripts/prepare-context-corpus.py` and `scripts/train-context-model.cpp`. It holds hashed numeric weights only, none of the texts.
+- **Embedded Files:** `context_model.bin` and `letter_model.bin` in `Sources/TitizCore/Resources/`, made with `scripts/fetch-context-corpus.sh`, `scripts/prepare-context-corpus.py`, `scripts/train-context-model.cpp` and `scripts/train-letter-model.cpp`. They hold hashed numeric weights only, none of the texts.
+- **Not embedded:** part 16 of the same dataset supplies the web passages for evaluation and for training `decision_model.json`, which holds weights only.
 - **Citation:** Colin Raffel et al. "Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer." *Journal of Machine Learning Research* 21(140), 2020.

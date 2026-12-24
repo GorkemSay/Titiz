@@ -31,6 +31,20 @@ struct ProtectedTurkishText {
         case turkish, foreign, unclear
     }
 
+    /// Whether the decision model may weigh a protected token: capitals inside ordinary text (`YOK`, `FETO`) and
+    /// words that may be a foreign name or a Turkish word (`Islam'a`, `Dali`).
+    func isWorthWeighing(_ token: Token) -> Bool {
+        guard let protection = token.protection else { return false }
+        switch protection.tier {
+        case .tier0Structural:
+            return protection.structuralKind == .allCapsAcronym && !Self.acronyms.contains(token.stemText)
+        case .tier2BCollidingEntity:
+            return true
+        case .tier1PersonalDictionary, .tier2ANonCollidingEntity, .tier3MultiWordEntity:
+            return false
+        }
+    }
+
     /// Indices of protected tokens that character restoration may change.
     func restorableIndices(in tokens: [Token]) -> Set<Int> {
         var restorable: Set<Int> = []

@@ -48,6 +48,7 @@ static uint64_t mix(uint64_t a, uint64_t b) {
 
 struct Word {
     string lower, folded;
+    string suffix{}, foldedSuffix{};  // after an apostrophe
     uint64_t hash = 0, ending = 0;  // of `folded` (2 for words missing from tr_freq.bin) and its last three letters
 };
 struct Spelling { uint64_t word, ending; };
@@ -97,6 +98,15 @@ static int features(const vector<Word>& s, int at, uint64_t* out) {
     return n;
 }
 
+// Features of a suffix after an apostrophe (`Apple'ın`): the word before it and its last letters.
+static int suffixFeatures(const Word& s, uint64_t* out) {
+    int n = 0;
+    out[n++] = mix(0, 201);
+    out[n++] = mix(frequencies.count(fnv(s.lower)) ? fnv(s.lower) : 2, 202);
+    for (int length = 1; length <= 4; length++) out[n++] = mix(fnv(lastLetters(s.lower, length)), 202 + length);
+    return n;
+}
+
 static const Group& groupOf(const string& folded, std::unordered_map<string, Group>& cache) {
     auto found = cache.find(folded);
     if (found != cache.end()) return found->second;
@@ -128,51 +138,69 @@ static const Group& groupOf(const string& folded, std::unordered_map<string, Gro
     return cache.emplace(folded, group).first->second;
 }
 
-struct Tally { long examples = 0, right = 0, prior = 0; double loss = 0; };
+struct Tally { long unclear = 0, examples = 0, right = 0, prior = 0; double loss = 0; };
+
+static void learnFrom(const Group& group, const string& lower, const uint64_t* f, int n, int sharedCount,
+                      bool isSuffix, bool train, float rate, Tally& tally);
 
 static void learn(const vector<Word>& s, bool train, float rate, std::unordered_map<string, Group>& cache,
-                  uint64_t& random, Tally& tally) {
+                  std::unordered_map<string, Group>& suffixCache, uint64_t& random, Tally& tally, Tally& suffixes) {
     uint64_t f[64];
     for (int at = 0; at < (int)s.size(); at++) {
+        if (!s[at].suffix.empty()) {
+            const Group& group = groupOf(s[at].foldedSuffix, suffixCache);
+            learnFrom(group, s[at].suffix, f, suffixFeatures(s[at], f), 0, true, train, rate, suffixes);
+        }
         const Group& group = groupOf(s[at].folded, cache);
-        int count = (int)group.spellings.size();
-        if (count < 2 || count > 32) continue;
+        if (group.spellings.empty()) continue;
         random = random * 6364136223846793005ull + 1442695040888963407ull;
         if (train && (random >> 11) * 0x1p-53 > group.keep) continue;
-        int gold = -1;
-        for (int k = 0; k < count; k++) if (group.texts[k] == s[at].lower) gold = k;
-        if (gold < 0) continue;
-        int n = features(s, at, f);
-        uint64_t index[32][64];
-        double z[32], top = -1e9;
-        for (int k = 0; k < count; k++) {
-            z[k] = 0;
-            for (int i = 0; i < n; i++) {
-                index[k][i] = mix(f[i], i < shared ? group.spellings[k].ending : group.spellings[k].word) & mask;
-                z[k] += weights[index[k][i]];
-            }
-            top = std::max(top, z[k]);
+        learnFrom(group, s[at].lower, f, features(s, at, f), shared, false, train, rate, tally);
+    }
+}
+
+static void learnFrom(const Group& group, const string& lower, const uint64_t* f, int n, int sharedCount,
+                      bool isSuffix, bool train, float rate, Tally& tally) {
+    int count = (int)group.spellings.size();
+    if (count < 2 || count > 32) return;
+    int gold = -1;
+    for (int k = 0; k < count; k++) if (group.texts[k] == lower) gold = k;
+    if (gold < 0) return;
+    uint64_t index[32][64];
+    double z[32], top = -1e9;
+    for (int k = 0; k < count; k++) {
+        z[k] = 0;
+        for (int i = 0; i < n; i++) {
+            index[k][i] = mix(f[i], i < sharedCount ? group.spellings[k].ending : group.spellings[k].word) & mask;
+            z[k] += weights[index[k][i]];
         }
-        double sum = 0;
-        for (int k = 0; k < count; k++) sum += std::exp(z[k] - top);
-        tally.examples++;
-        tally.right += z[gold] == top;
-        tally.loss -= z[gold] - top - std::log(sum);
-        if (!train) {
-            uint8_t most = 0;
-            for (auto& x : group.spellings) most = std::max(most, frequencies[x.word]);
-            tally.prior += frequencies[group.spellings[gold].word] == most;
-            continue;
-        }
-        for (int k = 0; k < count; k++) {
-            float g = float(std::exp(z[k] - top) / sum - (k == gold));
-            if (std::fabs(g) < 1e-3f) continue;
-            for (int i = 0; i < n; i++) {
-                uint64_t j = index[k][i];
-                float gradient = g + 2e-6f * weights[j];
-                squares[j] += gradient * gradient;
-                weights[j] -= rate * gradient / std::sqrt(squares[j] + 1.0f);
-            }
+        top = std::max(top, z[k]);
+    }
+    double sum = 0;
+    for (int k = 0; k < count; k++) sum += std::exp(z[k] - top);
+    // The app leaves a suffix alone unless the odds are clear.
+    if (isSuffix && !train) {
+        vector<double> sorted(z, z + count);
+        std::sort(sorted.rbegin(), sorted.rend());
+        if (sorted[0] - sorted[1] < 2) { tally.unclear++; return; }
+    }
+    tally.examples++;
+    tally.right += z[gold] == top;
+    tally.loss -= z[gold] - top - std::log(sum);
+    if (!train) {
+        uint8_t most = 0;
+        for (auto& x : group.spellings) most = std::max(most, frequencies[x.word]);
+        tally.prior += frequencies[group.spellings[gold].word] == most;
+        return;
+    }
+    for (int k = 0; k < count; k++) {
+        float g = float(std::exp(z[k] - top) / sum - (k == gold));
+        if (std::fabs(g) < 1e-3f) continue;
+        for (int i = 0; i < n; i++) {
+            uint64_t j = index[k][i];
+            float gradient = g + 2e-6f * weights[j];
+            squares[j] += gradient * gradient;
+            weights[j] -= rate * gradient / std::sqrt(squares[j] + 1.0f);
         }
     }
 }
@@ -183,8 +211,12 @@ template <class F> static void sentences(const string& text, size_t from, size_t
     string lower, folded;
     bool afterApostrophe = false;
     auto endWord = [&] {
-        if (!lower.empty() && !afterApostrophe) 
-            sentence.push_back({lower, folded, frequencies.count(fnv(lower)) ? fnv(folded) : 2, fnv(lastLetters(folded, 3))});
+        if (!lower.empty() && !afterApostrophe)
+            sentence.push_back({lower, folded, {}, {}, frequencies.count(fnv(lower)) ? fnv(folded) : 2, fnv(lastLetters(folded, 3))});
+        if (!lower.empty() && afterApostrophe && !sentence.empty()) {
+            sentence.back().suffix = lower;
+            sentence.back().foldedSuffix = folded;
+        }
         lower.clear();
         folded.clear();
     };
@@ -218,7 +250,7 @@ template <class F> static void sentences(const string& text, size_t from, size_t
             afterApostrophe = false;
             while (i + 1 < to && ((text[i + 1] >= '0' && text[i + 1] <= '9')
                 || ((text[i + 1] == '.' || text[i + 1] == ',') && i + 2 < to && text[i + 2] >= '0' && text[i + 2] <= '9'))) i++;
-            sentence.push_back({"0", "0", fnv("0", 1), fnv("0", 1)});
+            sentence.push_back({"0", "0", {}, {}, fnv("0", 1), fnv("0", 1)});
             continue;
         }
         if (c == '\'') { endWord(); afterApostrophe = !sentence.empty() && i > from && text[i - 1] != ' '; continue; }
@@ -276,16 +308,16 @@ int main(int argc, char** argv) {
     auto pass = [&](int epoch, const char* name) {
         bool train = epoch < epochs;
         std::atomic<size_t> next{0};
-        vector<Tally> tallies(threads);
+        vector<Tally> tallies(threads), suffixTallies(threads);
         vector<std::thread> pool;
         for (int t = 0; t < threads; t++) pool.emplace_back([&, t] {
-            std::unordered_map<string, Group> cache;
+            std::unordered_map<string, Group> cache, suffixCache;
             uint64_t random = 1 + t + epoch * 100;
             for (size_t i; (i = next++) < parts.size();) {
                 if (parts[i].held == train) continue;
                 float r = rate * (1 - 0.9f * (epoch + float(i) / parts.size()) / epochs);
                 sentences(texts[parts[i].file], parts[i].from, parts[i].to,
-                          [&](const vector<Word>& s) { learn(s, train, r, cache, random, tallies[t]); });
+                          [&](const vector<Word>& s) { learn(s, train, r, cache, suffixCache, random, tallies[t], suffixTallies[t]); });
             }
         });
         for (auto& t : pool) t.join();
@@ -294,7 +326,9 @@ int main(int argc, char** argv) {
         printf("%s %d: %ld examples, right %.3f%%, loss %.4f", name, epoch, sum.examples,
                100.0 * sum.right / sum.examples, sum.loss / sum.examples);
         if (!train) printf(", always the most common spelling %.3f%%", 100.0 * sum.prior / sum.examples);
-        printf("\n");
+        long unclear = 0, clear = 0, right = 0;
+        for (auto& t : suffixTallies) { unclear += t.unclear; clear += t.examples; right += t.right; }
+        printf("; suffixes: %ld clear, right %.2f%%, %ld unclear\n", clear, 100.0 * right / clear, unclear);
         fflush(stdout);
     };
     for (int epoch = 0; epoch < epochs; epoch++) pass(epoch, "epoch");

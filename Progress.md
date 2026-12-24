@@ -713,3 +713,37 @@ Target gates (from `SPEC.md` Phase 2):
 - **What is left:** about 210 of the 605 `dev` errors are suffixes after foreign names, left alone on purpose. Many others are single-word labels without any context (`Sağ`, `Çöp`).
 - **Verification:** `swift test` — Passed (98 / 98 tests in 15 suites, 2 new). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.959 ms`, Document `p50 = 80.028 ms`). The app window was not checked by hand.
 - `SPEC.md` — Verified present and unmodified.
+
+## Engine Improvements Step 5 — Language and Names by Passage
+
+- **Passage evidence (`PassageEvidence.swift`):** the decision model now sees which language about 40 words on each side are in, whether neighbors are capitalized, whether the line is a heading, and whether the same word is used in lowercase or as a name elsewhere in the text.
+- **Letter model (`LetterModel.swift`, `letter_model.bin`, 2 MB):** judges how a word that no list has is probably spelled. On words it never saw it gets `94.3%` of lowercase words and `89.7%` of capitalized ones completely right. The decision model decides whether to use its guess (`Kaptanpasa -> Kaptanpaşa`); a guess that is not used is never suggested.
+- **Suffixes after unlisted names (`Rihanna'nın`, `Sartre'ın`):** learned by the context model. A suffix changes only when the odds are clear; in training that was `88%` of cases, `99.5%` of them right.
+- **Real web text:** the decision model also trains on web passages with names (`build-web-eval.py`), and `web-eval.py` scores them. Fitting moved to C++ (`fit-decision-model.cpp`). No words were added by hand.
+- **Unseen web half, Step 4 -> Step 5** (typed without Turkish characters):
+
+  | | Restored | Correct words damaged |
+  | --- | --- | --- |
+  | Lowercase words | `97.91% -> 98.40%` | `126 -> 110` |
+  | Names inside a sentence | `92.12% -> 94.42%` | `81 -> 88` |
+  | First word of a sentence | `95.05% -> 96.29%` | `42 -> 38` |
+  | Capitals | `71.76% -> 72.63%` | `31 -> 38` |
+
+  In already correct text, damaged words fell `254 -> 222` of about 282,000.
+- **`test` halves, Step 4 -> Step 5:**
+
+  | | macOS | Everyday |
+  | --- | --- | --- |
+  | Recall | `98.60% -> 98.84%` | `98.87% -> 99.44%` |
+  | Precision | `99.92% -> 99.91%` | `100% -> 99.72%` (one word) |
+  | Exact texts | `94.42% -> 95.25%` | `96.12% -> 98.06%` |
+  | Correct Turkish corrupted | `0.007% -> 0.004%` | `0% -> 0%` |
+  | English corrupted | `0.002% -> 0.002%` | - |
+
+- **Slightly worse:** Turkish names missed `2.90% -> 3.38%` (one of 207), suggestions `1.220 -> 1.226` per 100 words. Foreign names damaged unchanged at `0.237%`.
+- **Settings:** limit for possible names `0.88 -> 0.80`, weight of the name lists `5 -> 15`, chosen on `dev`.
+- **Built but switched off (`weighsProtectedWords`):** weighing words that `SPEC.md` protects. On the web `dev` half it restores `86%` instead of `68%` of words in capitals (`FETO -> FETÖ`) and corrects suffixes after protected foreign names (`Apple'in -> Apple'ın`). `SPEC.md` forbids both, so it stays off. The decision model must be trained again if it is turned on.
+- **Fair scoring:** `hükümet` and `hükumet` both count as correct. This affects scoring only.
+- **Caveats:** the aggregate `test` scores were seen during development. The web passages come from the same kind of source as the training text. Some of the remaining web errors are typing errors in the passages.
+- **Verification:** `swift test` — Passed (105 / 105 tests in 16 suites, 7 new). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 9.131 ms`, Document `p50 = 76.681 ms`). Baseline updated. The app window was not checked by hand.
+- `SPEC.md` — Verified present and unmodified.

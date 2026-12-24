@@ -53,6 +53,25 @@ python3 scripts/heldout-eval.py --update-baseline  # record new scores
 - Short pieces such as `ın` and `ı` are suffixes after an apostrophe (`Notlar’ın`) and count as real errors.
 - The baseline is only compared with the texts it was recorded on. Record a new one after a macOS update or a change to `everyday_texts.json`.
 
+## Held-Out Evaluation on Web Passages
+
+`scripts/web-eval.py` does the same with 5,000 passages (about 570,000 words) of Turkish web text, which is full of names and foreign words. The passages come from part 16 of Turkish mC4 (about 107 MB, ODC-BY); the shipped models are trained on parts 0-15.
+
+```bash
+name=c4-tr.tfrecord-00016-of-01024.json.gz
+curl -fL -o "<directory>/$name" "https://huggingface.co/datasets/allenai/c4/resolve/main/multilingual/$name"
+python3 scripts/build-web-eval.py "<directory>/$name"   # writes scripts/.cache/heldout_web.json
+python3 scripts/web-eval.py dev --show 20               # list the most common failures
+python3 scripts/web-eval.py test                        # quote these totals
+```
+
+- The passages belong to their authors: the cache is gitignored and must never be committed.
+- Web text has typing errors and glued words. Passages with obvious misspellings are left out, but some errors remain, so compare versions (`--binary`) rather than reading the figures as absolute.
+
+## Training the Letter Model
+
+`Sources/TitizCore/Resources/letter_model.bin` judges from its letters how an unknown word or name is probably spelled (`Kibritoglu` -> `Kibritoğlu`). It uses the texts of the context model; the commands are at the top of `scripts/train-letter-model.cpp`. Train the decision model again afterwards.
+
 ## Training the Decision Model
 
 `Sources/TitizCore/Resources/decision_model.json` weighs frequency, context, dictionary and language evidence to decide whether a correction is applied. It holds only weights: no words and no corpus text.
@@ -63,6 +82,6 @@ python3 scripts/train-decision-model.py            # labels the engine's own dec
 swift build -c release --product TitizEval && python3 scripts/heldout-eval.py
 ```
 
-- It trains on the `dev` halves, half of the names, and the fixed `regression_cases.json`. Those cases are therefore no independent proof; quote the `test` halves.
+- It trains on the `dev` halves, web passages included (see above; required), half of the names, and the fixed `regression_cases.json`. Those cases are therefore no independent proof; quote the `test` halves.
 - Choose settings with the printed cross-validation, never with the `test` scores.
 - Changing the evidence in `DecisionModel.swift` requires training again; the app refuses a model that does not match.

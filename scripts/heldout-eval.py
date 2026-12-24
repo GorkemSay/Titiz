@@ -36,6 +36,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "scripts/.cache/heldout_macos.json"
+WEB = ROOT / "scripts/.cache/heldout_web.json"
 BASELINE = ROOT / "Datasets/heldout_baseline.json"
 PROBES = ROOT / "Datasets/name_probes.json"
 EVERYDAY = ROOT / "Datasets/everyday_texts.json"
@@ -52,7 +53,7 @@ LIMIT_TR, LIMIT_EN = 10_000, 5_000  # sentences per split
 CIRCUMFLEX = str.maketrans("âîûÂÎÛ", "aiuAİU")
 FOLD = str.maketrans("çğışöüÇĞİŞÖÜâîûÂÎÛ", "cgisouCGISOUaiuAIU")
 # Word beginnings with two spellings in wide use: (accepted variant, form used for comparing).
-SPELLING_VARIANTS = (("öğe", "öge"), ("silüet", "siluet"))
+SPELLING_VARIANTS = (("öğe", "öge"), ("silüet", "siluet"), ("hükümet", "hükumet"))
 WORD = re.compile(r"[^\W\d_]+")
 TURKISH = re.compile("[çğışöüÇĞİŞÖÜ]")
 # Placeholders, markup, quotes and links are Tier 0 material, not prose.
@@ -132,7 +133,8 @@ def correct(job):
     mode, lines = job
     payload = "".join(json.dumps(line) + "\n" for line in lines)
     process = subprocess.run([BINARY, "--pipe", mode], input=payload, capture_output=True, text=True, check=True)
-    results = [json.loads(line) for line in process.stdout.splitlines()]
+    # Not `splitlines`: a text may contain other line separators.
+    results = [json.loads(line) for line in process.stdout.split("\n") if line]
     if len(results) != len(lines):
         raise RuntimeError(f"expected {len(lines)} results, got {len(results)}")
     return results
