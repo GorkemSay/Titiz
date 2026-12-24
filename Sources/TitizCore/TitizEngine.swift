@@ -134,16 +134,9 @@ public struct TitizEngine: Sendable {
         guard !edits.isEmpty else { return [:] }
         var map: [Int: Edit] = [:]
         for edit in edits {
-            let rStart = edit.correctedRange.location
-            let rEnd = edit.correctedRange.location + edit.correctedRange.length
-            for idx in tokens.indices {
-                let tokRange = tokens[idx].utf16Range
-                let tStart = tokRange.location
-                let tEnd = tokRange.location + tokRange.length
-                if rStart >= tStart && rEnd <= tEnd {
-                    map[idx] = edit
-                    break
-                }
+            let index = tokens.partitionIndex { $0.utf16Range.upperBound >= edit.correctedRange.upperBound }
+            if index < tokens.count, tokens[index].utf16Range.location <= edit.correctedRange.location {
+                map[index] = edit
             }
         }
         return map
@@ -160,31 +153,24 @@ public struct TitizEngine: Sendable {
         var merged: [Edit] = []
         merged.reserveCapacity(characterEdits.count + spellingEdits.count)
 
+        // `charEdit.original` is the NFC token stem inside `normalized.text`.
+        let characterOffsets = EditOffsets(
+            ranges: characterEdits.map(\.correctedRange),
+            lengthChanges: characterEdits.map { $0.correctedRange.length - $0.original.utf16.count }
+        )
+        let spellingOffsets = Self.offsets(of: spellingEdits)
+
         var consumedCharIndices: Set<Int> = []
         var overlappingPairs: [Int: Edit] = [:]
 
         for spellEdit in spellingEdits {
-            let sMidStart = spellEdit.originalRange.location
-            let sMidEnd = sMidStart + spellEdit.originalRange.length
-
-            if let charIdx = characterEdits.firstIndex(where: { charEdit in
-                let cMidStart = charEdit.correctedRange.location
-                let cMidEnd = cMidStart + charEdit.correctedRange.length
-                return sMidStart < cMidEnd && cMidStart < sMidEnd
-            }) {
+            if let charIdx = characterOffsets.firstIndex(overlapping: spellEdit.originalRange) {
                 consumedCharIndices.insert(charIdx)
                 overlappingPairs[charIdx] = spellEdit
             } else {
                 // Pure spelling edit: project originalRange from intermediate charResult back to NFC normalized text,
                 // then map through NormalizedText back to NFD originalText.
-                var charNormDeltaBefore = 0
-                for charEdit in characterEdits {
-                    let cMidEnd = charEdit.correctedRange.location + charEdit.correctedRange.length
-                    if cMidEnd <= sMidStart {
-                        // `charEdit.original` is the NFC token stem inside `normalized.text`.
-                        charNormDeltaBefore += (charEdit.correctedRange.length - charEdit.original.utf16.count)
-                    }
-                }
+                let charNormDeltaBefore = characterOffsets.lengthChange(before: spellEdit.originalRange.location)
                 let normOrigRange = UTF16Range(
                     location: spellEdit.originalRange.location - charNormDeltaBefore,
                     length: spellEdit.originalRange.length
@@ -223,10 +209,7 @@ public struct TitizEngine: Sendable {
                     resolvedOriginal = charEdit.original
                     resolvedOriginalRange = charEdit.originalRange
                 } else {
-                    var charNormDeltaBefore = 0
-                    for priorCharEdit in characterEdits where priorCharEdit.correctedRange.upperBound <= sMidStart {
-                        charNormDeltaBefore += (priorCharEdit.correctedRange.length - priorCharEdit.original.utf16.count)
-                    }
+                    let charNormDeltaBefore = characterOffsets.lengthChange(before: sMidStart)
                     let overlapDelta = charEdit.correctedRange.length - charEdit.original.utf16.count
                     let normOrigRange = UTF16Range(
                         location: sMidStart - charNormDeltaBefore,
@@ -254,14 +237,7 @@ public struct TitizEngine: Sendable {
                 )
             } else if !consumedCharIndices.contains(charIdx) {
                 // Pure character edit: project correctedRange forward into final text.
-                let cMidStart = charEdit.correctedRange.location
-                var spellDeltaBefore = 0
-                for spellEdit in spellingEdits {
-                    let sMidEnd = spellEdit.originalRange.location + spellEdit.originalRange.length
-                    if sMidEnd <= cMidStart {
-                        spellDeltaBefore += (spellEdit.correctedRange.length - spellEdit.originalRange.length)
-                    }
-                }
+                let spellDeltaBefore = spellingOffsets.lengthChange(before: charEdit.correctedRange.location)
                 let projectedCorrectedRange = UTF16Range(
                     location: charEdit.correctedRange.location + spellDeltaBefore,
                     length: charEdit.correctedRange.length
@@ -291,36 +267,29 @@ public struct TitizEngine: Sendable {
         }
     }
 
+    private static func offsets(of spellingEdits: [Edit]) -> EditOffsets {
+        EditOffsets(
+            ranges: spellingEdits.map(\.originalRange),
+            lengthChanges: spellingEdits.map { $0.correctedRange.length - $0.originalRange.length }
+        )
+    }
+
     private func projectSuggestions(
         _ suggestions: [AmbiguousTokenSuggestion],
         spellingEdits: [Edit]
     ) -> [AmbiguousTokenSuggestion] {
         guard !suggestions.isEmpty, !spellingEdits.isEmpty else { return suggestions }
 
+        let spellingOffsets = Self.offsets(of: spellingEdits)
         return suggestions.compactMap { suggestion in
-            let sStart = suggestion.correctedRange.location
-            let sEnd = sStart + suggestion.correctedRange.length
-
             // Drop suggestion if a spelling rule rewrote that exact token (e.g. closed TDK split or capitalization).
-            let overlapped = spellingEdits.contains { spellEdit in
-                let mStart = spellEdit.originalRange.location
-                let mEnd = mStart + spellEdit.originalRange.length
-                return sStart < mEnd && mStart < sEnd
-            }
-            if overlapped {
+            if spellingOffsets.firstIndex(overlapping: suggestion.correctedRange) != nil {
                 return nil
             }
 
-            var deltaBefore = 0
-            for spellEdit in spellingEdits {
-                let mEnd = spellEdit.originalRange.location + spellEdit.originalRange.length
-                if mEnd <= sStart {
-                    deltaBefore += (spellEdit.correctedRange.length - spellEdit.originalRange.length)
-                }
-            }
-
+            let start = suggestion.correctedRange.location
             let projectedRange = UTF16Range(
-                location: sStart + deltaBefore,
+                location: start + spellingOffsets.lengthChange(before: start),
                 length: suggestion.correctedRange.length
             )
             return AmbiguousTokenSuggestion(

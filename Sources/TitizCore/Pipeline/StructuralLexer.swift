@@ -538,7 +538,6 @@ public enum StructuralLexer {
                 remainder.dropFirst().first.map { isPathChar($0) && $0 != "/" } == true)
 
         let hasWindowsDrivePrefix =
-            remainder.count >= 3 &&
             remainder.first?.isASCII == true &&
             remainder.first?.isLetter == true &&
             remainder.dropFirst().hasPrefix(":\\")

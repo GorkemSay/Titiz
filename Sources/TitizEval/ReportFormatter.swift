@@ -121,7 +121,7 @@ public enum ReportFormatter {
 
         if let latency = report.latency {
             lines.append("")
-            lines.append("Latency Benchmarks (ContinuousClock, .combined mode):")
+            lines.append("Latency Benchmarks (ContinuousClock, .combined mode unless noted):")
             lines.append(
                 String(
                     format: "  Short (%d chars, %d runs): p50 = %.3f ms (< 10 ms) | p95 = %.3f ms (< 25 ms) | min %.3f / max %.3f ms [%@]",
@@ -144,6 +144,16 @@ public enum ReportFormatter {
                     latency.long.minMs,
                     latency.long.maxMs,
                     latency.longPasses ? "PASS" : "FAIL"
+                )
+            )
+            lines.append(
+                String(
+                    format: "  Document (%d chars, %d runs, .character mode): p50 = %.3f ms (< 150 ms) | max %.3f ms [%@]",
+                    latency.document.characterCount,
+                    latency.document.iterations,
+                    latency.document.p50Ms,
+                    latency.document.maxMs,
+                    latency.documentPasses ? "PASS" : "FAIL"
                 )
             )
         }

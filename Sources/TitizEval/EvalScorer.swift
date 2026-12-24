@@ -110,6 +110,8 @@ public enum EvalThresholds {
     public static let maxP50LatencyMs: Double = 10.0
     public static let maxShortP95LatencyMs: Double = 25.0
     public static let maxLongP95LatencyMs: Double = 80.0
+    /// Applies to 45,000 characters in Character mode; fails if the time grows faster than the text.
+    public static let maxDocumentP50LatencyMs: Double = 150.0
 }
 
 /// Detailed scoring result for a single `EvalCase`.

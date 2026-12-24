@@ -230,9 +230,14 @@ public struct CharacterEngine: Sendable {
             updatedStems: updatedStems
         )
 
+        // Committed stems replace provisional ones as the loop goes along.
+        var scoringStems = provisionalChainStems.merging(updatedStems) { _, committed in committed }
+        var sentenceLanguages = SentenceLanguageCounter(tokens: tokens) { [self] stem in
+            if isTurkishContextWord(stem) { return .turkish }
+            return isForeignContextWord(stem) ? .foreign : .unclear
+        }
         for item in pendingBucket2 {
             let tokenIdx = item.tokenIndex
-            let scoringStems = provisionalChainStems.merging(updatedStems) { _, committed in committed }
             let prevWord = neighborStem(before: tokenIdx, in: tokens, updatedStems: scoringStems)
             let nextWord = neighborStem(after: tokenIdx, in: tokens, updatedStems: scoringStems)
 
@@ -275,12 +280,12 @@ public struct CharacterEngine: Sendable {
                 let nextIsForeign = isForeignContextWord(nextLangWord)
                 let prevIsTurkish = isTurkishContextWord(prevLangWord)
                 let nextIsTurkish = isTurkishContextWord(nextLangWord)
-                let sentLang = sentenceLanguageContext(around: tokenIdx, in: tokens, updatedStems: updatedStems)
+                let sentLang = sentenceLanguages.counts(around: tokenIdx, updatedStems: updatedStems)
 
                 let isEmbeddedInForeignContext =
                     (prevIsForeign && !nextIsTurkish)
                     || (nextIsForeign && !prevIsTurkish)
-                    || (sentLang.foreignCount > sentLang.turkishCount)
+                    || (sentLang.foreign > sentLang.turkish)
 
                 if isTurkishInflection {
                     // `kartiniz`, `suresi`: Turkish words that merely look like an English word with a suffix.
@@ -294,7 +299,7 @@ public struct CharacterEngine: Sendable {
                     }
                 } else if !item.result.originalIsValid {
                     let hasTurkishContext =
-                        prevIsTurkish || nextIsTurkish || (sentLang.turkishCount >= 1 && sentLang.foreignCount == 0)
+                        prevIsTurkish || nextIsTurkish || (sentLang.turkish >= 1 && sentLang.foreign == 0)
                     let bestUni = frequencyTable.unigramLog10(bestAlt.candidate)
 
                     if !isEmbeddedInForeignContext && hasTurkishContext {
@@ -349,6 +354,8 @@ public struct CharacterEngine: Sendable {
 
             if shouldApply {
                 updatedStems[tokenIdx] = bestAlt.candidate
+                scoringStems[tokenIdx] = bestAlt.candidate
+                sentenceLanguages.update(bestAlt.candidate, at: tokenIdx)
                 let alts = rankedAlternatives.map(\.candidate).filter { $0 != bestAlt.candidate } + [item.stem]
                 appliedDrafts[tokenIdx] = AppliedEditDraft(
                     origin: .character,
@@ -849,43 +856,6 @@ public struct CharacterEngine: Sendable {
             }
         }
         return nil
-    }
-
-    /// Counts unambiguous Turkish vs foreign words in the same sentence around `index` (excluding `index`).
-    private func sentenceLanguageContext(
-        around index: Int,
-        in tokens: [Token],
-        updatedStems: [Int: String]
-    ) -> (turkishCount: Int, foreignCount: Int) {
-        var turkishCount = 0
-        var foreignCount = 0
-
-        func scan(step: Int) {
-            var cursor = index + step
-            while cursor >= 0 && cursor < tokens.count {
-                let tok = tokens[cursor]
-                switch tok.kind {
-                case .whitespace:
-                    if tok.text.contains(where: \.isNewline) { return }
-                case .punctuation:
-                    if ".!?;:".contains(tok.text) { return }
-                case .word, .apostropheWord:
-                    let stem = updatedStems[cursor] ?? tok.stemText
-                    if isTurkishContextWord(stem) {
-                        turkishCount += 1
-                    } else if isForeignContextWord(stem) {
-                        foreignCount += 1
-                    }
-                case .protectedSpan:
-                    break
-                }
-                cursor += step
-            }
-        }
-
-        scan(step: -1)
-        scan(step: 1)
-        return (turkishCount, foreignCount)
     }
 
     private func sigmoidConfidence(_ margin: Double) -> Double {

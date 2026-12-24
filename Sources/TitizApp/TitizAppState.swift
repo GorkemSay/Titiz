@@ -42,17 +42,26 @@ struct StorageWarning: Equatable, Identifiable {
 @MainActor
 @Observable
 final class TitizAppState {
-    private static let clock = ContinuousClock()
+    /// Corrections longer than this show a progress message; shorter ones would only make it flicker.
+    private static let progressDelay = Duration.milliseconds(200)
 
     let engine: TitizEngine
     let historyStore: HistoryStore
 
-    var text: String = ""
+    /// Setting the text directly discards a correction that is still running on the old one.
+    var text: String {
+        get { content.text }
+        set {
+            guard newValue != content.text else { return }
+            cancelCorrection()
+            content.text = newValue
+        }
+    }
     var selectedMode: CorrectionMode = .character
     var subpanel: PopoverSubpanel = .editor
 
-    var appliedEdits: [Edit] = []
-    var ambiguousSuggestions: [AmbiguousTokenSuggestion] = []
+    var appliedEdits: [Edit] { content.edits }
+    var ambiguousSuggestions: [AmbiguousTokenSuggestion] { content.suggestions }
     var lastElapsedMs: Int?
     var didJustCopy: Bool = false
 
@@ -66,25 +75,19 @@ final class TitizAppState {
     var storageWarnings: [StorageWarning] = []
     var updateState: AppUpdateState = .idle
 
-    /// A manual decision about one highlight, kept so it survives a re-evaluation.
-    private struct UserChoice {
-        let original: String
-        let originalLocation: Int
-        let replacement: String
+    /// A correction running in the background. `content` stays as it is until the result replaces it.
+    private struct PendingCorrection {
+        /// Runs the user asked for that `content` does not contain yet.
+        let newRuns: [EditorContent.Run]
+        /// Whether the earlier runs are repeated from the original text as well.
+        let replaysEarlierRuns: Bool
+        let task: Task<Void, Never>
     }
 
-    /// One "Düzelt" run and the decisions the user made on its result.
-    private struct CorrectionRun {
-        let mode: CorrectionMode
-        let input: String
-        var choices: [UserChoice] = []
-    }
-
-    /// Text as the user typed it, before the first of `runs`. `nil` when the editor holds text that has not
-    /// been corrected since it was last typed in, so it must never be replaced by an older source.
-    private var sourceText: String?
-    /// Every run applied to `sourceText` so far. Personal Dictionary changes replay them from the source.
-    private var runs: [CorrectionRun] = []
+    private var content = EditorContent()
+    private var pending: PendingCorrection?
+    private(set) var showsProgress = false
+    private var progressTask: Task<Void, Never>?
     private var copyFeedbackTask: Task<Void, Never>?
     private var updateTask: Task<Void, Never>?
 
@@ -128,6 +131,9 @@ final class TitizAppState {
     }
 
     var formattedStatusSummary: String {
+        if showsProgress {
+            return "Düzeltiliyor…"
+        }
         guard let elapsed = lastElapsedMs else {
             return "Hazır"
         }
@@ -138,36 +144,59 @@ final class TitizAppState {
         return "\(count) düzeltme · \(elapsed) ms"
     }
 
-    /// Runs deterministic proofreading across the active editor text.
+    /// Corrects the editor text in the background. Does nothing while a correction is already running.
     func runCorrection() {
+        guard pending == nil else { return }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            appliedEdits = []
-            ambiguousSuggestions = []
+            content = EditorContent(text: text)
             lastElapsedMs = nil
             inspectionTarget = nil
-            forgetSource()
             return
         }
 
         statusNotice = nil
-        if sourceText == nil {
-            sourceText = text
-        }
-        finishEvaluation(elapsedMs: performRun(mode: selectedMode))
+        start([EditorContent.Run(mode: selectedMode)])
     }
 
-    /// Corrects the current text once and appends the run, returning the elapsed milliseconds.
-    private func performRun(mode: CorrectionMode) -> Double {
-        let input = text
-        var result: CorrectionResult!
-        let duration = Self.clock.measure {
-            result = engine.correct(input, mode: mode)
+    /// Waits until no correction is running.
+    func finishPendingCorrection() async {
+        while let task = pending?.task {
+            await task.value
         }
-        text = result.correctedText
-        appliedEdits = result.edits
-        ambiguousSuggestions = result.ambiguousSuggestions
-        runs.append(CorrectionRun(mode: mode, input: input))
-        return Double(duration.components.seconds) * 1_000.0 + Double(duration.components.attoseconds) / 1e15
+    }
+
+    private func start(_ newRuns: [EditorContent.Run], replayingEarlierRuns replays: Bool = false) {
+        cancelCorrection()
+        let engine = engine
+        let base = replays ? EditorContent(text: content.source ?? content.text) : content
+        let runs = replays ? content.runs + newRuns : newRuns
+        let task = Task { [weak self] in
+            let (result, elapsedMs) = await Task.detached(priority: .userInitiated) {
+                var result = base
+                let elapsedMs = result.perform(runs, engine: engine)
+                return (result, elapsedMs)
+            }.value
+            // Cancelled when the text or the dictionary changed meanwhile; the result is outdated then.
+            guard !Task.isCancelled, let self else { return }
+            self.cancelCorrection()
+            self.content = result
+            self.finishEvaluation(elapsedMs: elapsedMs)
+        }
+        pending = PendingCorrection(newRuns: newRuns, replaysEarlierRuns: replays, task: task)
+
+        progressTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.progressDelay)
+            guard !Task.isCancelled else { return }
+            self?.showsProgress = true
+        }
+    }
+
+    private func cancelCorrection() {
+        pending?.task.cancel()
+        pending = nil
+        progressTask?.cancel()
+        progressTask = nil
+        showsProgress = false
     }
 
     private func finishEvaluation(elapsedMs: Double) {
@@ -176,7 +205,7 @@ final class TitizAppState {
         inspectionTarget = nil
 
         // Repeating a run without any change must not replace the original text kept in the history.
-        guard let run = runs.last, runs.count == 1 || !appliedEdits.isEmpty else { return }
+        guard let run = content.runs.last, content.runs.count == 1 || !appliedEdits.isEmpty else { return }
         _ = try? historyStore.record(
             originalText: run.input,
             correctedText: text,
@@ -188,141 +217,54 @@ final class TitizAppState {
     }
 
     /// Re-evaluates the text after a Personal Dictionary change: replays every run from the original text
-    /// and reapplies the user's own decisions, so nothing done since the first run is lost.
+    /// and reapplies the user's own decisions, so nothing done since the first run is lost. A run that has
+    /// not finished yet is included.
     private func reevaluate() {
-        guard let source = sourceText else {
+        let newRuns = pending?.newRuns ?? []
+        if content.runs.isEmpty, newRuns.isEmpty {
             runCorrection()
-            return
+        } else {
+            start(newRuns, replayingEarlierRuns: true)
         }
-
-        let previousRuns = runs
-        runs = []
-        text = source
-        var elapsedMs = 0.0
-        for run in previousRuns {
-            elapsedMs += performRun(mode: run.mode)
-            for choice in run.choices {
-                reapply(choice)
-            }
-        }
-        finishEvaluation(elapsedMs: elapsedMs)
-    }
-
-    private func reapply(_ choice: UserChoice) {
-        func distance(_ range: UTF16Range) -> Int { abs(range.location - choice.originalLocation) }
-
-        let edit = appliedEdits
-            .filter { $0.original == choice.original }
-            .min { distance($0.originalRange) < distance($1.originalRange) }
-        let suggestion = ambiguousSuggestions
-            .filter { $0.original == choice.original }
-            .min { distance($0.originalRange) < distance($1.originalRange) }
-
-        if let edit, suggestion.map({ distance(edit.originalRange) <= distance($0.originalRange) }) ?? true {
-            if choice.replacement == edit.original {
-                revertEdit(edit)
-            } else if choice.replacement != edit.replacement {
-                applyAlternative(choice.replacement, for: edit)
-            }
-        } else if let suggestion {
-            applySuggestionCandidate(choice.replacement, for: suggestion)
-        }
-    }
-
-    private func recordChoice(original: String, at originalRange: UTF16Range, replacement: String) {
-        guard !runs.isEmpty else { return }
-        runs[runs.count - 1].choices.append(
-            UserChoice(original: original, originalLocation: originalRange.location, replacement: replacement)
-        )
     }
 
     /// Called when the user edits text directly inside the editor; invalidates stale highlights.
     func handleManualTextChange(_ updated: String) {
         guard updated != text else { return }
-        text = updated
-        appliedEdits = []
-        ambiguousSuggestions = []
-        inspectionTarget = nil
+        replaceContent(with: EditorContent(text: updated))
         lastElapsedMs = nil
-        forgetSource()
     }
 
-    private func forgetSource() {
-        sourceText = nil
-        runs = []
+    private func replaceContent(with newContent: EditorContent) {
+        cancelCorrection()
+        content = newContent
+        inspectionTarget = nil
     }
 
     /// Reverts a single applied edit independently back to its original text.
     func revertEdit(_ edit: Edit) {
-        guard replaceUTF16Range(edit.correctedRange, expectedSlice: edit.replacement, with: edit.original) else {
-            return
-        }
-        recordChoice(original: edit.original, at: edit.originalRange, replacement: edit.original)
-        let delta = edit.original.utf16.count - edit.replacement.utf16.count
-        appliedEdits.removeAll { $0.id == edit.id }
-        shiftHighlights(afterUTF16Location: edit.correctedRange.upperBound, by: delta)
-        inspectionTarget = nil
+        decide { $0.revert(edit) }
     }
 
     /// Swaps an applied edit to one of its ranked Bucket 2 alternatives (or restores original).
     func applyAlternative(_ candidate: String, for edit: Edit) {
-        guard replaceUTF16Range(edit.correctedRange, expectedSlice: edit.replacement, with: candidate) else {
-            return
-        }
-        recordChoice(original: edit.original, at: edit.originalRange, replacement: candidate)
-        let delta = candidate.utf16.count - edit.replacement.utf16.count
-        let oldUpper = edit.correctedRange.upperBound
-
-        let updatedAlternatives = ([edit.replacement] + edit.alternatives).filter { $0 != candidate }
-        let updatedEdit = Edit(
-            id: edit.id,
-            origin: edit.origin,
-            ruleID: edit.ruleID,
-            bucket: edit.bucket,
-            confidence: edit.confidence,
-            original: edit.original,
-            replacement: candidate,
-            alternatives: updatedAlternatives,
-            originalRange: edit.originalRange,
-            correctedRange: UTF16Range(location: edit.correctedRange.location, length: candidate.utf16.count)
-        )
-
-        if let idx = appliedEdits.firstIndex(where: { $0.id == edit.id }) {
-            appliedEdits[idx] = updatedEdit
-        }
-        shiftHighlights(afterUTF16Location: oldUpper, by: delta, excludingEditID: edit.id)
-        inspectionTarget = nil
+        decide { $0.apply(candidate, for: edit) }
     }
 
     /// Applies one of the ranked candidates attached to a conservatively preserved Bucket 2 suggestion.
     func applySuggestionCandidate(_ candidate: String, for suggestion: AmbiguousTokenSuggestion) {
-        guard replaceUTF16Range(suggestion.correctedRange, expectedSlice: suggestion.original, with: candidate) else {
-            return
-        }
-        recordChoice(original: suggestion.original, at: suggestion.originalRange, replacement: candidate)
-        let delta = candidate.utf16.count - suggestion.original.utf16.count
-        let oldUpper = suggestion.correctedRange.upperBound
+        decide { $0.apply(candidate, for: suggestion) }
+    }
 
-        ambiguousSuggestions.removeAll {
-            $0.original == suggestion.original && $0.correctedRange == suggestion.correctedRange
+    private func decide(_ change: (inout EditorContent) -> Bool) {
+        var updated = content
+        guard change(&updated) else { return }
+        let interrupted = pending
+        replaceContent(with: updated)
+        // A running correction started from the text before this decision, so it starts again.
+        if let interrupted {
+            start(interrupted.newRuns, replayingEarlierRuns: interrupted.replaysEarlierRuns)
         }
-        shiftHighlights(afterUTF16Location: oldUpper, by: delta)
-
-        let remainingAlternatives = ([suggestion.original] + suggestion.candidates).filter { $0 != candidate }
-        let promotedEdit = Edit(
-            origin: .character,
-            ruleID: "char.bucket2",
-            bucket: .bucket2,
-            confidence: 0.75,
-            original: suggestion.original,
-            replacement: candidate,
-            alternatives: remainingAlternatives,
-            originalRange: suggestion.originalRange,
-            correctedRange: UTF16Range(location: suggestion.correctedRange.location, length: candidate.utf16.count)
-        )
-        appliedEdits.append(promotedEdit)
-        appliedEdits.sort { $0.correctedRange.location < $1.correctedRange.location }
-        inspectionTarget = nil
     }
 
     /// Saves `term` into Tier 1 Personal Dictionary (`personal_dictionary.json`) and
@@ -349,7 +291,7 @@ final class TitizAppState {
         do {
             try engine.personalDictionaryStore.remove(id: entry.id)
             personalEntries = engine.personalDictionaryStore.entries
-            if sourceText != nil {
+            if content.source != nil || pending != nil {
                 reevaluate()
             }
         } catch {
@@ -357,7 +299,15 @@ final class TitizAppState {
         }
     }
 
+    /// Copies `content`, or the editor text once a running correction has finished.
     func copyToPasteboard(_ content: String? = nil) {
+        if content == nil, pending != nil {
+            Task {
+                await finishPendingCorrection()
+                copyToPasteboard()
+            }
+            return
+        }
         let value = content ?? text
         guard !value.isEmpty else { return }
         NSPasteboard.general.clearContents()
@@ -376,14 +326,15 @@ final class TitizAppState {
     }
 
     func loadFromHistory(_ entry: HistoryEntry) {
-        text = entry.correctedText
-        sourceText = entry.originalText
-        runs = [CorrectionRun(mode: entry.mode, input: entry.originalText)]
+        replaceContent(
+            with: EditorContent(
+                text: entry.correctedText,
+                source: entry.originalText,
+                runs: [EditorContent.Run(mode: entry.mode, input: entry.originalText)]
+            )
+        )
         selectedMode = entry.mode
-        appliedEdits = []
-        ambiguousSuggestions = []
         lastElapsedMs = entry.elapsedMilliseconds
-        inspectionTarget = nil
         subpanel = .editor
     }
 
@@ -393,12 +344,8 @@ final class TitizAppState {
     }
 
     func clearEditor() {
-        text = ""
-        forgetSource()
-        appliedEdits = []
-        ambiguousSuggestions = []
+        replaceContent(with: EditorContent())
         lastElapsedMs = nil
-        inspectionTarget = nil
         selectedUTF16Range = NSRange(location: 0, length: 0)
     }
 
@@ -503,65 +450,5 @@ final class TitizAppState {
             return engine.resources.ruleCatalog.metadata(for: fallback)
         }
         return nil
-    }
-
-    // MARK: - Private UTF-16 Range Maintenance
-
-    private func replaceUTF16Range(_ range: UTF16Range, expectedSlice: String, with replacement: String) -> Bool {
-        let mutable = NSMutableString(string: text)
-        guard range.location >= 0, range.upperBound <= mutable.length else {
-            return false
-        }
-        let nsRange = NSRange(location: range.location, length: range.length)
-        guard mutable.substring(with: nsRange) == expectedSlice else {
-            return false
-        }
-        mutable.replaceCharacters(in: nsRange, with: replacement)
-        text = String(mutable)
-        return true
-    }
-
-    private func shiftHighlights(
-        afterUTF16Location boundary: Int,
-        by delta: Int,
-        excludingEditID: UUID? = nil
-    ) {
-        guard delta != 0 else { return }
-
-        appliedEdits = appliedEdits.map { item in
-            if item.id == excludingEditID || item.correctedRange.location < boundary {
-                return item
-            }
-            return Edit(
-                id: item.id,
-                origin: item.origin,
-                ruleID: item.ruleID,
-                bucket: item.bucket,
-                confidence: item.confidence,
-                original: item.original,
-                replacement: item.replacement,
-                alternatives: item.alternatives,
-                originalRange: item.originalRange,
-                correctedRange: UTF16Range(
-                    location: max(0, item.correctedRange.location + delta),
-                    length: item.correctedRange.length
-                )
-            )
-        }
-
-        ambiguousSuggestions = ambiguousSuggestions.map { item in
-            if item.correctedRange.location < boundary {
-                return item
-            }
-            return AmbiguousTokenSuggestion(
-                original: item.original,
-                originalRange: item.originalRange,
-                correctedRange: UTF16Range(
-                    location: max(0, item.correctedRange.location + delta),
-                    length: item.correctedRange.length
-                ),
-                candidates: item.candidates
-            )
-        }
     }
 }

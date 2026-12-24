@@ -572,3 +572,29 @@ Target gates (from `SPEC.md` Phase 2):
 - **Tests:** 1 unit test added; the test for foreign names now expects no suggestion for `Icardi` and `Mancini`.
 - **Verification:** `swift test` — Passed (82 / 82 tests in 13 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 8.270 ms`). Baseline updated.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 12 — Long Texts Are Fast and Corrections Run in the Background
+
+- **Speed (same results):** the time now grows in step with the length of the text instead of with its square. Best of 3, in ms, for one long paragraph:
+
+  | Mode | 2,000 chars | 45,000 chars | 90,000 chars |
+  | --- | --- | --- | --- |
+  | `Karakter` | `5.1 -> 5.0` | `393 -> 118` | `1,360 -> 225` |
+  | `Yazım` | `2.5 -> 2.2` | `281 -> 54` | `1,036 -> 108` |
+  | `Çift Mod` | `8.9 -> 8.2` | `910 -> 216` | `3,432 -> 466` |
+
+  - Text without any punctuation was the worst case: 45,000 characters in `Karakter` now take `128 ms`; before the last fix of this step they took `3,358 ms`.
+  - `StructuralLexer.swift`: the check for Windows paths counted all remaining characters at every token.
+  - `CharacterEngine.swift`, new `SentenceLanguageCounter.swift`: the language of a sentence is counted once and updated, not read again for every word.
+  - `SpellingEngine.swift`: where a clause ends, and whether it contains a question word, is computed once for the whole text.
+  - `TitizEngine.swift`, new `EditOffsets.swift`: positions of edits are looked up by binary search.
+- **Background corrections (`TitizAppState.swift`, new `EditorContent.swift`):**
+  - `Düzelt` and re-evaluation after a Personal Dictionary change no longer block the window. After 200 ms the footer shows `Düzeltiliyor…`.
+  - A result is discarded if the text was changed, cleared or replaced from the history meanwhile. Reverts, alternatives and protected words chosen during a run are kept; the run starts again with them.
+  - `Kopyala` during a run waits and copies the corrected text.
+  - **Trade-off:** an outdated correction is not stopped, only ignored; it finishes in the background. Pressing `Düzelt` again during a run does nothing.
+- **Same results:** text, edits, ranges and suggestions of 8,725 inputs (`dev` lines, regression cases, long texts) are identical to Step 11 in all three modes. All held-out scores and name probes are unchanged.
+- **New gate:** `TitizEval --enforce-gates` also requires 45,000 characters in `Karakter` in under 150 ms.
+- **Tests:** 8 unit tests added (5 for background corrections, 3 for long texts); the editor tests now wait for the result.
+- **Verification:** `swift test` — Passed (90 / 90 tests in 14 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 7.165 ms`, Document `p50 = 64.409 ms`). The app window itself was not checked by hand.
+- `SPEC.md` — Verified present and unmodified.

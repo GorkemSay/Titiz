@@ -30,10 +30,11 @@ public struct LatencyStats: Codable, Sendable, Equatable {
     }
 }
 
-/// Short (300-char) and long (2,000-char) latency benchmark results.
+/// Latency of short (300-char) and long (2,000-char) texts and of a 45,000-char document.
 public struct LatencyReport: Codable, Sendable, Equatable {
     public let short: LatencyStats
     public let long: LatencyStats
+    public let document: LatencyStats
 
     public var shortPasses: Bool {
         short.p50Ms < EvalThresholds.maxP50LatencyMs && short.p95Ms < EvalThresholds.maxShortP95LatencyMs
@@ -43,13 +44,18 @@ public struct LatencyReport: Codable, Sendable, Equatable {
         long.p50Ms < EvalThresholds.maxP50LatencyMs && long.p95Ms < EvalThresholds.maxLongP95LatencyMs
     }
 
-    public var allGatesPass: Bool {
-        shortPasses && longPasses
+    public var documentPasses: Bool {
+        document.p50Ms < EvalThresholds.maxDocumentP50LatencyMs
     }
 
-    public init(short: LatencyStats, long: LatencyStats) {
+    public var allGatesPass: Bool {
+        shortPasses && longPasses && documentPasses
+    }
+
+    public init(short: LatencyStats, long: LatencyStats, document: LatencyStats) {
         self.short = short
         self.long = long
+        self.document = document
     }
 }
 
@@ -91,12 +97,24 @@ public enum LatencyBenchmarker {
         return paragraph1 + paragraph2 + paragraph3 + paragraph4
     }()
 
-    /// Benchmarks `engine.correct(..., mode: .combined)` on both short and long samples.
+    /// The long sample repeated up to 45,000 characters.
+    public static let documentSample: String = String(
+        Array(repeating: longSample, count: 45_000 / longSample.count + 1).joined(separator: "\n\n").prefix(45_000)
+    )
+
+    /// Benchmarks Combined mode on the short and long samples and Character mode on the document.
     public static func measure(using engine: TitizEngine, iterations: Int = 50, warmup: Int = 5) -> LatencyReport {
         let count = max(1, iterations)
         let shortStats = measureSample(shortSample, using: engine, iterations: count, warmup: warmup)
         let longStats = measureSample(longSample, using: engine, iterations: count, warmup: warmup)
-        return LatencyReport(short: shortStats, long: longStats)
+        let documentStats = measureSample(
+            documentSample,
+            using: engine,
+            mode: .character,
+            iterations: min(count, 10),
+            warmup: min(warmup, 1)
+        )
+        return LatencyReport(short: shortStats, long: longStats, document: documentStats)
     }
 
     /// Computes exact nearest-rank percentile on an already-sorted or unsorted array of samples.
@@ -113,11 +131,12 @@ public enum LatencyBenchmarker {
     private static func measureSample(
         _ sample: String,
         using engine: TitizEngine,
+        mode: CorrectionMode = .combined,
         iterations: Int,
         warmup: Int
     ) -> LatencyStats {
         for _ in 0..<max(0, warmup) {
-            _ = engine.correct(sample, mode: .combined)
+            _ = engine.correct(sample, mode: mode)
         }
 
         let clock = ContinuousClock()
@@ -126,7 +145,7 @@ public enum LatencyBenchmarker {
 
         for _ in 0..<iterations {
             let start = clock.now
-            _ = engine.correct(sample, mode: .combined)
+            _ = engine.correct(sample, mode: mode)
             let elapsed = start.duration(to: clock.now)
             let ms = Double(elapsed.components.seconds) * 1_000.0
                 + Double(elapsed.components.attoseconds) / 1_000_000_000_000_000.0

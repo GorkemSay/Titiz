@@ -144,6 +144,7 @@ public struct SpellingEngine: Sendable {
             }
         }
 
+        let questionClauses = questionClauses(in: tokens)
         for index in tokens.indices {
             if consumedByMerge.contains(index) { continue }
             let token = tokens[index]
@@ -183,7 +184,7 @@ public struct SpellingEngine: Sendable {
                         continue
                     }
 
-                    let qContext = questionContext(at: index, in: tokens)
+                    let qContext = questionContext(at: index, in: tokens, clauses: questionClauses)
                     let prevWord = previousWordText(before: index, in: tokens)
                     if let cliticSplit = QuestionCliticSplitter.splitIfApplicable(
                         word: token.text,
@@ -563,95 +564,80 @@ public struct SpellingEngine: Sendable {
         return true
     }
 
-    private func questionContext(at index: Int, in tokens: [Token]) -> QuestionCliticSplitter.QuestionContext {
-        let immediatelyFollowedByQuestionMark: Bool = {
-            var cursor = index + 1
-            while cursor < tokens.count {
-                let tok = tokens[cursor]
-                if tok.kind == .whitespace {
-                    if tok.text.contains(where: \.isNewline) {
-                        return false
-                    }
-                    cursor += 1
-                    continue
-                }
-                return tok.kind == .punctuation && tok.text == "?"
-            }
-            return false
-        }()
-
-        let clauseEndsWithQuestionMark: Bool = {
-            if immediatelyFollowedByQuestionMark {
-                return true
-            }
-            var cursor = index + 1
-            while cursor < tokens.count {
-                let tok = tokens[cursor]
-                if tok.kind == .whitespace, tok.text.contains(where: \.isNewline) {
-                    return false
-                }
-                if tok.kind == .punctuation, Self.sentenceEndingPunctuation.contains(tok.text) {
-                    if tok.text == "." && isNonSentenceEndingPeriod(at: cursor, in: tokens) {
-                        cursor += 1
-                        continue
-                    }
-                    return tok.text == "?"
-                }
-                cursor += 1
-            }
-            return false
-        }()
-
-        guard clauseEndsWithQuestionMark else {
-            return QuestionCliticSplitter.QuestionContext(
-                immediatelyFollowedByQuestionMark: immediatelyFollowedByQuestionMark,
-                clauseEndsWithQuestionMark: false,
-                clauseHasOtherQuestionOperator: false
-            )
-        }
-
-        let clauseHasOtherQuestionOperator =
-            hasQuestionOperator(startingAt: index - 1, step: -1, in: tokens) ||
-            hasQuestionOperator(startingAt: index + 1, step: 1, in: tokens)
-
-        return QuestionCliticSplitter.QuestionContext(
-            immediatelyFollowedByQuestionMark: immediatelyFollowedByQuestionMark,
-            clauseEndsWithQuestionMark: true,
-            clauseHasOtherQuestionOperator: clauseHasOtherQuestionOperator
-        )
+    /// What follows and precedes each token up to the end of its clause, computed once for the whole text.
+    private struct QuestionClauses {
+        /// The sentence that continues at the token ends with `?`.
+        var endsWithQuestionMark: [Bool]
+        /// A question word (`ne`, `kim`) occurs in the clause, reading on from the token in either direction.
+        var hasOperatorAfter: [Bool]
+        var hasOperatorBefore: [Bool]
     }
 
-    private func hasQuestionOperator(startingAt startIndex: Int, step: Int, in tokens: [Token]) -> Bool {
-        var cursor = startIndex
-        while cursor >= 0 && cursor < tokens.count {
-            let tok = tokens[cursor]
-            switch tok.kind {
-            case .whitespace:
-                if tok.text.contains(where: \.isNewline) {
-                    return false
-                }
-            case .punctuation:
-                if Self.clauseBoundaryPunctuation.contains(tok.text) {
-                    return false
-                }
-                if Self.sentenceEndingPunctuation.contains(tok.text),
-                   !(tok.text == "." && isNonSentenceEndingPeriod(at: cursor, in: tokens)) {
-                    return false
-                }
-            case .word:
-                let lower = TurkishLocale.lowercased(tok.text)
-                if Self.clauseBoundaryConjunctions.contains(lower) {
-                    return false
-                }
-                if Self.standaloneQuestionOperators.contains(lower) {
-                    return true
-                }
-            case .apostropheWord, .protectedSpan:
-                break
+    private func questionClauses(in tokens: [Token]) -> QuestionClauses {
+        // One extra entry on each side stands for the start and the end of the text.
+        var clauses = QuestionClauses(
+            endsWithQuestionMark: Array(repeating: false, count: tokens.count + 1),
+            hasOperatorAfter: Array(repeating: false, count: tokens.count + 1),
+            hasOperatorBefore: Array(repeating: false, count: tokens.count + 1)
+        )
+        guard tokens.contains(where: { $0.kind == .punctuation && $0.text == "?" }) else { return clauses }
+
+        let operators = tokens.indices.map { questionOperator(at: $0, in: tokens) }
+        for index in tokens.indices.reversed() {
+            let token = tokens[index]
+            if token.kind == .whitespace, token.text.contains(where: \.isNewline) {
+                clauses.endsWithQuestionMark[index] = false
+            } else if token.kind == .punctuation, Self.sentenceEndingPunctuation.contains(token.text),
+                      !(token.text == "." && isNonSentenceEndingPeriod(at: index, in: tokens)) {
+                clauses.endsWithQuestionMark[index] = token.text == "?"
+            } else {
+                clauses.endsWithQuestionMark[index] = clauses.endsWithQuestionMark[index + 1]
             }
-            cursor += step
+            clauses.hasOperatorAfter[index] = operators[index] ?? clauses.hasOperatorAfter[index + 1]
         }
-        return false
+        // Shifted by one: entry `n` describes the tokens before `n`.
+        for index in tokens.indices {
+            clauses.hasOperatorBefore[index + 1] = operators[index] ?? clauses.hasOperatorBefore[index]
+        }
+        return clauses
+    }
+
+    /// `true` for a question word, `false` for the end of a clause, `nil` for anything else.
+    private func questionOperator(at index: Int, in tokens: [Token]) -> Bool? {
+        let token = tokens[index]
+        switch token.kind {
+        case .whitespace:
+            return token.text.contains(where: \.isNewline) ? false : nil
+        case .punctuation:
+            if Self.clauseBoundaryPunctuation.contains(token.text) { return false }
+            let endsSentence = Self.sentenceEndingPunctuation.contains(token.text)
+                && !(token.text == "." && isNonSentenceEndingPeriod(at: index, in: tokens))
+            return endsSentence ? false : nil
+        case .word:
+            let lower = TurkishLocale.lowercased(token.text)
+            if Self.clauseBoundaryConjunctions.contains(lower) { return false }
+            return Self.standaloneQuestionOperators.contains(lower) ? true : nil
+        case .apostropheWord, .protectedSpan:
+            return nil
+        }
+    }
+
+    private func questionContext(
+        at index: Int,
+        in tokens: [Token],
+        clauses: QuestionClauses
+    ) -> QuestionCliticSplitter.QuestionContext {
+        let next = tokens[(index + 1)...].first {
+            $0.kind != .whitespace || $0.text.contains(where: \.isNewline)
+        }
+        let isFollowedByQuestionMark = next?.kind == .punctuation && next?.text == "?"
+        let endsWithQuestionMark = isFollowedByQuestionMark || clauses.endsWithQuestionMark[index + 1]
+        return QuestionCliticSplitter.QuestionContext(
+            immediatelyFollowedByQuestionMark: isFollowedByQuestionMark,
+            clauseEndsWithQuestionMark: endsWithQuestionMark,
+            clauseHasOtherQuestionOperator: endsWithQuestionMark
+                && (clauses.hasOperatorBefore[index] || clauses.hasOperatorAfter[index + 1])
+        )
     }
 
     /// A valid Turkish word, a common one typed without its Turkish characters, or a known abbreviation.
