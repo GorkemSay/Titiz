@@ -22,7 +22,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Button {
-                    state.resetUpdateCheck()
+                    state.resetUpdateCheckIfIdle()
                     state.subpanel = .editor
                 } label: {
                     Label("Düzenleyiciye Dön", systemImage: "chevron.left")
@@ -128,7 +128,7 @@ struct SettingsView: View {
             }
         }
         .onDisappear {
-            state.resetUpdateCheck()
+            state.resetUpdateCheckIfIdle()
         }
     }
 
@@ -183,18 +183,56 @@ struct SettingsView: View {
 
                 case let .available(update):
                     HStack(spacing: 8) {
-                        Text("Yeni sürüm mevcut: v\(update.version.description)")
-                            .font(.caption.weight(.semibold))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Yeni sürüm mevcut: v\(update.version.description)")
+                                .font(.caption.weight(.semibold))
+
+                            Link("Sürüm Notları", destination: update.releasePageURL)
+                                .font(.caption2)
+                        }
 
                         Spacer()
 
-                        Button("Sürüm Sayfasını Aç") {
-                            state.openReleasePage(of: update)
+                        Button("Yükle") {
+                            state.installAvailableUpdate(update)
                         }
                         .font(.subheadline.weight(.medium))
                         .buttonStyle(TitizPrimaryButtonStyle(cornerRadius: 6, horizontalPadding: 10, verticalPadding: 4))
                         .controlSize(.small)
-                        .help("Yeni sürümü GitHub sayfasından indirin")
+                    }
+
+                case let .downloading(version, progress):
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Text("v\(version) indiriliyor...")
+                                .font(.caption.weight(.medium))
+                            Spacer()
+                            if let progress {
+                                Text("\(Int((progress * 100).rounded()))%")
+                                    .font(.caption2)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        if let progress {
+                            ProgressView(value: progress, total: 1.0)
+                                .tint(TitizBrandColors.burgundy)
+                        } else {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+
+                case let .installing(version):
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+
+                        Text("v\(version) kuruluyor, Titiz yeniden başlatılacak...")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Spacer()
                     }
 
                 case let .failed(message):

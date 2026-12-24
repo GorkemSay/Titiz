@@ -68,7 +68,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
-        state.resetUpdateCheck()
+        state.resetUpdateCheckIfIdle()
     }
 
     private func focusEditor() {
