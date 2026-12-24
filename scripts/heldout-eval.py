@@ -3,7 +3,11 @@
 
 Builds a corpus from the Turkish and English UI strings installed with macOS, strips the Turkish
 characters, runs TitizEval over it and compares the result with the original text. None of this text
-was used to build tr_freq.bin or to tune the engine.
+was used to build tr_freq.bin or to tune the engine. Datasets/everyday_texts.json adds hand-written
+messages, emails and other everyday prose, scored as written and in lowercase.
+
+Scoring accepts both spellings where usage differs (SPELLING_VARIANTS) and ignores circumflexes, which
+Titiz does not restore. Both apply to the comparison only, never to the engine.
 
 The strings belong to Apple, so they are cached under scripts/.cache/ (gitignored) and must never be
 committed. Only aggregate scores are stored, in Datasets/heldout_baseline.json.
@@ -34,6 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "scripts/.cache/heldout_macos.json"
 BASELINE = ROOT / "Datasets/heldout_baseline.json"
 PROBES = ROOT / "Datasets/name_probes.json"
+EVERYDAY = ROOT / "Datasets/everyday_texts.json"
 BINARY = ROOT / ".build/release/TitizEval"
 PROPER_NAMES = Path("/usr/share/dict/propernames")
 SEARCH_ROOTS = (
@@ -44,7 +49,10 @@ SEARCH_ROOTS = (
 )
 LIMIT_TR, LIMIT_EN = 10_000, 5_000  # sentences per split
 
-FOLD = str.maketrans("çğışöüÇĞİŞÖÜ", "cgisouCGISOU")
+CIRCUMFLEX = str.maketrans("âîûÂÎÛ", "aiuAİU")
+FOLD = str.maketrans("çğışöüÇĞİŞÖÜâîûÂÎÛ", "cgisouCGISOUaiuAIU")
+# Word beginnings with two spellings in wide use: (accepted variant, form used for comparing).
+SPELLING_VARIANTS = (("öğe", "öge"), ("silüet", "siluet"))
 WORD = re.compile(r"[^\W\d_]+")
 TURKISH = re.compile("[çğışöüÇĞİŞÖÜ]")
 # Placeholders, markup, quotes and links are Tier 0 material, not prose.
@@ -60,6 +68,8 @@ TURKISH_NAME_TEMPLATES = ("Dun aksam {} hakkinda uzun uzun konustuk.", "{} hakki
 
 # metric -> True when higher is better
 METRICS = {
+    "lowercaseRecall": True,
+    "lowercasePrecision": True,
     "recall": True,
     "precision": True,
     "sentenceExact": True,
@@ -130,10 +140,30 @@ def percent(part, whole):
     return round(100 * part / whole, 3) if whole else 0.0
 
 
+def comparable_word(match):
+    word = match.group()
+    lowered = lowercase(word)
+    for variant, form in SPELLING_VARIANTS:
+        if lowered.startswith(variant):
+            head = form.replace("i", "İ").upper() if word.isupper() else form
+            if word[0].isupper() and not word.isupper():
+                head = form[0].upper() + form[1:]
+            return head + word[len(variant) :]
+    return word
+
+
+def comparable(text):
+    return WORD.sub(comparable_word, text.translate(CIRCUMFLEX))
+
+
+def lowercase(text):
+    return text.replace("I", "ı").replace("İ", "i").lower()
+
+
 def compare_words(gold, given, results):
     counts, failures = collections.Counter(), collections.Counter()
     for expected, source, result in zip(gold, given, results):
-        actual = result["text"]
+        expected, source, actual = comparable(expected), comparable(source), comparable(result["text"])
         counts["sentences"] += 1
         counts["exact"] += expected == actual
         words = [WORD.findall(x) for x in (expected, source, actual)]
@@ -158,7 +188,14 @@ def contains_word(word, text):
     return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text) is not None
 
 
-def evaluate(corpus):
+def everyday_corpus():
+    texts = [text for group in json.loads(EVERYDAY.read_text())["texts"].values() for text in group]
+    if len(set(texts)) != len(texts) or any(unicodedata.normalize("NFC", x) != x for x in texts):
+        sys.exit(f"{EVERYDAY.name}: texts must be unique and NFC normalized")
+    return {split: [x for x in texts if int(digest(x)[-1], 16) % 2 == parity] for split, parity in (("dev", 0), ("test", 1))}
+
+
+def evaluate(corpus, everyday):
     probes = json.loads(PROBES.read_text())
     foreign = [name for group in probes["foreign"].values() for name in group]
     if PROPER_NAMES.exists():
@@ -183,6 +220,10 @@ def evaluate(corpus):
         jobs[f"english-{split}"] = ("character", corpus[f"en-{split}"])
         jobs[f"spelling-{split}"] = ("spelling", gold)
         jobs[f"combined-{split}"] = ("combined", gold)
+        daily = everyday[split]
+        jobs[f"daily-folded-{split}"] = ("character", [x.translate(FOLD) for x in daily])
+        jobs[f"daily-lower-{split}"] = ("character", [lowercase(x).translate(FOLD) for x in daily])
+        jobs[f"daily-clean-{split}"] = ("character", daily)
 
     # Half the cores: quick without starving the rest of the machine.
     with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
@@ -225,13 +266,34 @@ def evaluate(corpus):
             "spellingLinesChanged": percent(len(changed["spelling"]), len(gold)),
             "combinedLinesChanged": percent(len(changed["combined"]), len(gold)),
         }
-        listings[split] = (folded_failures, clean_failures, english_failures, changed)
+        daily = everyday[split]
+        written, written_failures = compare_words(daily, jobs[f"daily-folded-{split}"][1], done[f"daily-folded-{split}"])
+        lower_gold = [lowercase(x) for x in daily]
+        lower, lower_failures = compare_words(lower_gold, jobs[f"daily-lower-{split}"][1], done[f"daily-lower-{split}"])
+        daily_clean, daily_clean_failures = compare_words(daily, daily, done[f"daily-clean-{split}"])
+        scores[f"everyday-{split}"] = {
+            "recall": percent(written["fixed"], written["needed"]),
+            "precision": percent(written["fixed"], written["fixed"] + written["wrong"] + written["corrupted"]),
+            "sentenceExact": percent(written["exact"], written["sentences"]),
+            "lowercaseRecall": percent(lower["fixed"], lower["needed"]),
+            "lowercasePrecision": percent(lower["fixed"], lower["fixed"] + lower["wrong"] + lower["corrupted"]),
+            "turkishCorrupted": percent(daily_clean["corrupted"], daily_clean["unchanged"]),
+        }
+        daily_failures = (written_failures, lower_failures, daily_clean_failures)
+        listings[split] = (folded_failures, clean_failures, english_failures, changed, daily_failures)
     return scores, listings["dev"], name_failures
 
 
 def show(limit, listing, name_failures):
-    folded, clean, english, changed = listing
-    for title, failures in (("ASCII-folded", folded), ("already correct", clean), ("English", english)):
+    folded, clean, english, changed, (written, lower, daily_clean) = listing
+    for title, failures in (
+        ("ASCII-folded", folded),
+        ("already correct", clean),
+        ("English", english),
+        ("everyday, ASCII-folded", written),
+        ("everyday, lowercase", lower),
+        ("everyday, already correct", daily_clean),
+    ):
         print(f"\n[dev] {title}: most common failures")
         for text, count in failures.most_common(limit):
             print(f"  {count:4}  {text}")
@@ -254,20 +316,21 @@ def main():
         sys.exit("Build first: swift build -c release --product TitizEval")
     cached = CACHE.exists() and not options.rebuild_corpus
     corpus = json.loads(CACHE.read_text()) if cached else build_corpus()
-    fingerprint = digest(json.dumps(corpus, sort_keys=True))[:16]
+    everyday = everyday_corpus()
+    fingerprint = digest(json.dumps([corpus, everyday], sort_keys=True))[:16]
 
-    scores, listing, name_failures = evaluate(corpus)
+    scores, listing, name_failures = evaluate(corpus, everyday)
     baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() else None
     if baseline and baseline["corpus"] != fingerprint:
-        print("Baseline was recorded on a different corpus (macOS version); not comparing.\n")
+        print("Baseline was recorded on different texts (macOS version or everyday_texts.json); not comparing.\n")
         baseline = None
 
     regressed = False
-    print(f"{'':32}{'now':>9}{'baseline':>10}")
-    for group in ("test", "dev", "names"):
+    print(f"{'':36}{'now':>9}{'baseline':>10}")
+    for group in ("test", "dev", "everyday-test", "everyday-dev", "names"):
         for metric, value in scores[group].items():
-            line = f"{group + ' ' + metric:32}{value:9.3f}"
-            before = baseline["scores"][group].get(metric) if baseline else None
+            line = f"{group + ' ' + metric:36}{value:9.3f}"
+            before = baseline["scores"].get(group, {}).get(metric) if baseline else None
             if before is not None:
                 line += f"{before:10.3f}"
                 if value != before:

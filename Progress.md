@@ -618,3 +618,15 @@ Target gates (from `SPEC.md` Phase 2):
   - `Titiz-1.2.1-macOS.zip`: `073bb5d5f2aa4ad3f721c7641f81920e767e774b2f5bf44e2a24e06552f3174d`
   - `Titiz-1.2.1-macOS.dmg`: `b40b723be35ed4e3f90c4f4f053e4d4360522460ac82af5df05cad9b753ac57c`
 - `SPEC.md` — Verified present and unmodified.
+
+## Engine Improvements Step 1 — Fairer Measurement
+
+- **Only the measurement changed, not the engine.** `scripts/heldout-eval.py` had counted some correct results as errors:
+  - `öğe`/`öge` and `silüet`/`siluet` are both in wide use; either now counts as correct.
+  - Circumflexes stayed in the simulated English-keyboard input (`Kâgidi`). They are now removed there and ignored when comparing.
+- **Everyday text:** new `Datasets/everyday_texts.json` with 210 hand-written texts, scored as written and in lowercase, split into `dev` and `test`. It was written before any engine output on it was seen.
+- **Same engine, `test` half, old -> new scoring:** recall `96.14% -> 97.21%`, precision `99.03% -> 99.83%`, exact sentences `85.45% -> 89.26%`. These are not improvements of the engine.
+- **Everyday `test` half:** recall `97.18%`, precision `99.42%`, exact texts `90.29%`, correct Turkish corrupted `0%`; lowercase recall `97.15%`.
+- **Finding for the next step:** `ın`, `ı` and `mı` are the most common misses and are real errors, mostly suffixes after an apostrophe (`Notlar’ın`) and `mı` after a non-breaking space.
+- **Verification:** `swift test` — Passed (90 / 90 tests in 14 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 7.223 ms`, Document `p50 = 65.243 ms`). The held-out script repeats its scores exactly and still exits with 2 on a simulated regression.
+- `SPEC.md` — Verified present and unmodified.

@@ -73,6 +73,8 @@ macOS arayüzündeki yaklaşık 20.000 Türkçe metnin Türkçe karakterleri kal
 | Onarılamayan Türkçe özel ad | `%25,1` | **`%3,4`** |
 | Doğru metinde 100 sözcük başına öneri | `10,5` | **`1,1`** |
 
+> Tablo, `v1.2.1` yayımlandığı sıradaki puanlama yöntemini kullanır. Değerlendirme betiği daha sonra `öğe`/`öge` gibi iki yaygın yazımı da doğru sayacak şekilde güncellendi; bu yüzden bugün daha yüksek değerler gösterir. Motor değişmedi.
+
 Yanlış bir düzeltme gördüğünüzde sözcüğe tıklayıp geri alabilir veya **"Bu adı hep koru"** ile kalıcı olarak koruyabilirsiniz.
 
 > **Bilinen sınırlar:** Kısa ve iki anlamlı sözcükler (`on/ön`, `ac/aç`) her zaman çözülemez. `Maç` anlamındaki büyük harfli `Mac` ile `Tuş` anlamındaki `Tus` cümle içinde olduğu gibi bırakılır.

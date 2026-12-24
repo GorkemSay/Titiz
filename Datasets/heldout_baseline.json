@@ -1,5 +1,5 @@
 {
-  "corpus": "4e9a21b32eb92229",
+  "corpus": "75d230be413a7066",
   "scores": {
     "names": {
       "foreignNamesDamaged": 0.297,
@@ -8,24 +8,40 @@
       "numericSuffixesMissed": 0.0
     },
     "dev": {
-      "recall": 95.877,
-      "precision": 99.027,
-      "sentenceExact": 84.02,
+      "recall": 96.937,
+      "precision": 99.787,
+      "sentenceExact": 87.82,
       "turkishCorrupted": 0.015,
       "englishCorrupted": 0.0,
       "suggestionsPer100Words": 1.105,
       "spellingLinesChanged": 2.67,
       "combinedLinesChanged": 2.81
     },
+    "everyday-dev": {
+      "recall": 97.199,
+      "precision": 100.0,
+      "sentenceExact": 91.589,
+      "lowercaseRecall": 97.183,
+      "lowercasePrecision": 100.0,
+      "turkishCorrupted": 0.0
+    },
     "test": {
-      "recall": 96.141,
-      "precision": 99.033,
-      "sentenceExact": 85.45,
+      "recall": 97.211,
+      "precision": 99.831,
+      "sentenceExact": 89.26,
       "turkishCorrupted": 0.018,
       "englishCorrupted": 0.006,
       "suggestionsPer100Words": 1.143,
       "spellingLinesChanged": 2.46,
       "combinedLinesChanged": 2.63
+    },
+    "everyday-test": {
+      "recall": 97.175,
+      "precision": 99.422,
+      "sentenceExact": 90.291,
+      "lowercaseRecall": 97.151,
+      "lowercasePrecision": 99.417,
+      "turkishCorrupted": 0.0
     }
   }
 }
