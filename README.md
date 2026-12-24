@@ -33,8 +33,8 @@ Menü çubuğundan açıp metni yapıştırın (`⌘V`), **"Düzelt"** (`⌘↩`
 
 Metni baştan yazan veya internete gönderen üretken yapay zeka araçlarının ve katı sözlük denetleyicilerinin aksine Titiz, gündelik teknik/profesyonel Türkçe yazımı için tasarlanmıştır:
 
-- **"Doğru Olanı Bozmama" Garantisi:** Hassasiyeti (precision) her zaman kapsamın (recall) önünde tutar. Belirsiz sözcüklerde tahmin yürütmez; özgün hâlini korur ve olası alternatifleri tıklanabilir öneri olarak sunar. Üsluba, kip veya cümle yapısına asla müdahale etmez (`Gönder` hiçbir zaman `gönderin` yapılmaz).
-- **%100 Çevrimdışı ve Anlık Hız:** Hesap, API anahtarı, telemetri veya bulut çağrısı yoktur. Tüm metinler yalnızca kendi Mac'inizde işlenir (kısa metinlerde **< 1 ms**, uzun metinlerde **< 9 ms**). İsteğe bağlı sürüm kontrolü yalnızca Ayarlar içindeki **"Güncellemeleri Denetle"** düğmesine bastığınızda GitHub Releases üzerinden yapılır.
+- **"Doğru Olanı Bozmama" İlkesi:** Hassasiyeti (precision) her zaman kapsamın (recall) önünde tutar. Belirsiz sözcüklerde tahmin yürütmez; özgün hâlini korur ve olası alternatifleri tıklanabilir öneri olarak sunar. Üsluba, kip veya cümle yapısına asla müdahale etmez (`Gönder` hiçbir zaman `gönderin` yapılmaz).
+- **%100 Çevrimdışı ve Anlık Hız:** Hesap, API anahtarı, telemetri veya bulut çağrısı yoktur. Tüm metinler yalnızca kendi Mac'inizde işlenir (kısa metinlerde **< 1 ms**, 2.000 karakterde yaklaşık **7 ms**, 45.000 karakterde yaklaşık **0,1 saniye**). İsteğe bağlı sürüm kontrolü yalnızca Ayarlar içindeki **"Güncellemeleri Denetle"** düğmesine bastığınızda GitHub Releases üzerinden yapılır.
 - **4 Katmanlı Akıllı Koruma:** URL'ler, yalın alan/dosya adları (`github.com`, `Package.swift`), dosya yolları, kod tanımlayıcıları (`TitizNSTextView`, `MaviKutu`), kısaltmalar (`API'ye`, `JSON`), İngilizce teknik terimler ve gömülü İngilizce öbekler (`driver`, `container`, `"Check for Updates"`, `Server is down`), marka/özel adlar (`Intel`, `Netflix`, `Can Bey`) ve yabancı köke gelen Türkçe ekler (`Apple'da`, `Docker'dan`, `GitHub'ta`) otomatik korunur; Türkçe özel adlar ve kesme ekleri ise (`Istanbul'dan → İstanbul'dan`, `Ankara'yi → Ankara'yı`, `Aralik'in → Aralık'ın`) güvenle onarılır.
 - **Kişisel Sözlük ("Bu adı hep koru"):** Herhangi bir marka, ürün veya proje adını (`Yeni Proje X`, `MaviKutu`) seçip **"Bu adı hep koru"** diyerek anında en yüksek öncelikli koruma katmanına ekleyebilirsiniz.
 - **Şeffaf TDK Gerekçesi ve Bağımsız Geri Al:** Düzenlenen her sözcüğe tıklayarak uygulanan TDK/karakter kuralını ve açıklamasını görebilir, tek tıkla **"Geri Al"** diyebilir veya son 5 düzeltmenize yerel geçmişten ulaşabilirsiniz.
@@ -46,6 +46,7 @@ Metni baştan yazan veya internete gönderen üretken yapay zeka araçlarının 
 
 1. **`Karakter` *(Varsayılan)*:**
    - Yalnızca ASCII harflerden (`c, g, i, o, s, u`) eksik Türkçe karakterleri (`ç, ğ, ı, İ, ö, ş, ü`) **tek yönlü** olarak tamamlar (`yarin disari cikacagim → yarın dışarı çıkacağım`); bitişik belirsiz çiftlerde Viterbi bağlam çözümlemesi (`uc gun → üç gün`, `ic isleri → iç işleri`), 8+ değişken harfli uzun eklemeli sözcük onarımı (`karsilastirildiginda → karşılaştırıldığında`) ve Türkçe özel ad kesme ekleri onarımı (`Ankara'yi → Ankara'yı`, `Aralik'in → Aralık'ın`) uygular.
+   - Büyük harfli Türkçe cümleleri (`LUTFEN KAPIYI ACIK BIRAKMAYIN → LÜTFEN KAPIYI AÇIK BIRAKMAYIN`) ve sayılara gelen ekleri (`2024'un → 2024'ün`) onarır; `TDK`, `API`, `USB` gibi kısaltmalar korunur.
    - Metinde zaten bulunan Türkçe karakterleri bozmaz; büyük/küçük harf, noktalama veya sözcük ayırma yapmaz.
 2. **`Yazım`:**
    - Yüksek güvenli TDK yazım ve noktalama kurallarını uygular: noktalama, ardışık boşluk ve ayraç içi boşlukları (`? ! , . ; :`, `( ek ) → (ek)`; URL, yalın alan/dosya adları `github.com`, `Package.swift`, ondalık sayı, saat, sıra sayıları `19. yüzyıl` ve kısaltmalar korunarak), `tr_TR` cümle başı büyük harf, genişletilmiş `mi/mı/mu/mü` soru eki ayrımı (ince ünlülü alıntı kökler dahil: `normal mi`, `kabul mü`), üretken kök+ek TDK düzeltmeleri (`herşeyi → her şeyi`, `farkettim → fark ettim`, `herkeze → herkese`, `haftasonu → hafta sonu`), 2 kelimelik kesin TDK birleşimleri (`bir kaç → birkaç`, `her hangi → herhangi`, `bir çok → birçok`, `hiç bir → hiçbir`) ve biçimbilimsel olarak kesin `de/da` ile `ki` bağlaç alt kümesi (`olsada → olsa da`, `gördümki → gördüm ki`, `yada → ya da`, `iyiki → iyi ki`, `oysa ki → oysaki`).
@@ -55,28 +56,39 @@ Metni baştan yazan veya internete gönderen üretken yapay zeka araçlarının 
 
 ---
 
-## Ölçülen Kalite ve Performans (`TitizEval`)
+## Ölçülen Kalite ve Performans
 
-60 geliştirme ve regresyon vakası (`Datasets/dev_cases.json`) üzerinde `Release` derleme sonuçları:
+### Gerçek Metinlerde
+
+macOS arayüzündeki yaklaşık 20.000 Türkçe metnin Türkçe karakterleri kaldırıldı, Titiz ile düzeltildi ve sonuç asıllarıyla karşılaştırıldı. Aşağıdaki sonuçlar, geliştirme sırasında tek tek incelenmeyen test yarısına aittir (`scripts/heldout-eval.py`, `Karakter` modu):
+
+| Ölçüt | `v1.2.0` | `v1.2.1` |
+| --- | --- | --- |
+| Eksik Türkçe karakterli sözcüklerden doğru onarılan | `%94,95` | **`%96,14`** |
+| Yapılan düzeltmelerin doğruluğu | `%98,61` | **`%99,03`** |
+| Tümüyle doğru onarılan metin | `%80,33` | **`%85,45`** |
+| Bozulan doğru Türkçe sözcük | `%0,188` | **`%0,018`** |
+| Bozulan İngilizce sözcük | `%0,004` | `%0,006` |
+| Bozulan yabancı özel ad | `%0,77` | **`%0,30`** |
+| Onarılamayan Türkçe özel ad | `%25,1` | **`%3,4`** |
+| Doğru metinde 100 sözcük başına öneri | `10,5` | **`1,1`** |
+
+Yanlış bir düzeltme gördüğünüzde sözcüğe tıklayıp geri alabilir veya **"Bu adı hep koru"** ile kalıcı olarak koruyabilirsiniz.
+
+> **Bilinen sınırlar:** Kısa ve iki anlamlı sözcükler (`on/ön`, `ac/aç`) her zaman çözülemez. `Maç` anlamındaki büyük harfli `Mac` ile `Tuş` anlamındaki `Tus` cümle içinde olduğu gibi bırakılır.
+
+### Geliştirme Vakalarında (`TitizEval`)
+
+Elle yazılmış 60 vaka (`Datasets/dev_cases.json`) her değişiklikten sonra eksiksiz geçmek zorundadır; bu sonuçlar gerçek metinlerdeki başarıyı göstermez.
 
 | Ölçüt | Hedef | Ölçülen Sonuç |
 | --- | --- | --- |
-| Yanlış Pozitif Bozulma (Genel / Temiz Cümleler) | `<= %0,50` / `%0,00` | **`%0,00` (0/340)** / **`%0,00` (0/123)** |
-| Özel Ad ve Yabancı Terim Koruması | `>= %99,00` (`Tier 1/2A: %100`) | **`%100,00` (48/48)** |
-| Gerçek Hata Yakalama (`Bucket 1` / Genel) | `>= %92,00` / `>= %75,00` | **`%100,00` (70/70)** / **`%100,00` (132/132)** |
-| Düzeltme Kesinliği (*Edit Precision*) | `>= %95,00` | **`%100,00` (132/132)** |
-| Gecikme `p50 / p95` (273 krk. / 1.926 krk.) | `< 10 ms` / `< 25 ms` (kısa), `< 80 ms` (uzun) | **`0,772 / 0,929 ms`** · **`8,487 / 9,228 ms`** |
-
-### `v1.1.0 → v1.2.0` Sıçraması
-
-`v1.2.0` ile istatistiksel temel **10,5 kat** büyütüldü ve sıcak yol optimizasyonlarıyla daha büyük tabloya rağmen daha düşük gecikme elde edildi:
-
-| Ölçüt | `v1.1.0` | `v1.2.0` |
-| --- | --- | --- |
-| Temiz Türkçe Derlem | 600K cümle · 8,06M token | **6,62M cümle · 84,78M token** *(7 açık kaynaklı derlem, 127K kirli cümle elendi)* |
-| `tr_freq.bin` Kapasitesi | `150K` unigram / `337K` bigram (`4,18 MiB`) | **`250K` unigram / `900K` bigram (`9,87 MiB`)** |
-| Genel Yakalama & Tam Eşleşme | `%99,24` (131/132) · 59/60 vaka | **`%100,00` (132/132) · 60/60 vaka** *(tüm 3 modda %100)* |
-| Gecikme `p50` (Kısa / Uzun) | `1,023 ms` / `9,889 ms` | **`0,772 ms` / `8,487 ms`** *(tembel GPA + hızlı geçiş optimizasyonları)* |
+| Tam eşleşme | – | `60/60` |
+| Yanlış düzeltme (genel / temiz cümleler) | `<= %0,50` / `%0,00` | `%0,00` / `%0,00` |
+| Özel ad ve yabancı terim koruması | `>= %99,00` | `%100,00 (48/48)` |
+| Süre `p50`, 273 karakter (`Çift Mod`) | `< 10 ms` | `0,921 ms` |
+| Süre `p50`, 1.926 karakter (`Çift Mod`) | `< 10 ms` | `7,128 ms` |
+| Süre `p50`, 45.000 karakter (`Karakter`) | `< 150 ms` | `64,733 ms` |
 
 ---
 
@@ -117,7 +129,7 @@ git clone https://github.com/GorkemSay/Titiz.git
 cd Titiz
 
 swift build                                  # Tüm hedefleri derle
-swift test                                   # Birim ve regresyon testlerini çalıştır (59/59)
+swift test                                   # Birim ve regresyon testlerini çalıştır (90/90)
 swift run -c release TitizEval --enforce-gates  # Kalite ve gecikme kapılarını doğrula
 swift run TitizApp                           # Geliştirme modunda menü çubuğu uygulamasını başlat
 ./scripts/bundle-app.sh                      # dist/ altında Titiz.app, .zip ve .dmg paketlerini üret
@@ -127,6 +139,7 @@ swift run TitizApp                           # Geliştirme modunda menü çubuğ
 
 ## Yol Haritası
 
+- **`v1.2.1` (Tamamlandı):** Gerçek metinlerle ölçüm, daha az bozulan yabancı ad, daha çok onarılan Türkçe ad ve ek, büyük harfli Türkçe cümlelerin onarımı, daha az gereksiz öneri ve uzun metinlerde arka planda hızlı düzeltme ([Progress.md](Progress.md)).
 - **`v1.2.0` (Tamamlandı):** 6,62M temiz cümle / 84,78M token (Leipzig 1M + Tatoeba, CC BY 4.0 & CC BY 2.0 FR) ile alan ağırlıklı `tr_freq.bin` (`250K` unigram / `900K` bigram) yenilemesi, 60/60 %100 `TitizEval` başarısı ve sıcak yol hız optimizasyonları ([docs/v1.2.0-tr-freq-plan.md](docs/v1.2.0-tr-freq-plan.md)).
 
 ---

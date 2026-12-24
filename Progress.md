@@ -606,3 +606,15 @@ Target gates (from `SPEC.md` Phase 2):
 - **Accepted risk:** packages are signed ad hoc, so the updater checks that a package is intact and is Titiz, but not who made it. It relies on the GitHub account, which is protected with 2FA.
 - **Verification:** `swift test` — Passed (90 / 90 tests in 14 suites). `TitizEval --enforce-gates` — Passed ALL gates (Long `p50 = 7.127 ms`, Document `p50 = 63.931 ms`). Held-out scores unchanged. No update was installed as a test.
 - `SPEC.md` — Verified present and unmodified.
+
+## v1.2.1 Step 14 — Documentation, Packaging & GitHub Release (`v1.2.1`)
+
+- **Implemented Changes:**
+  - Version `1.2.1`, build `7` (`TitizEngine.swift`, `AppUpdater.swift`, `scripts/bundle-app.sh`).
+  - `README.md` shows the held-out scores next to those of `v1.2.0`, including the one that got slightly worse, and lists known limits. It states that the 60 hand-written cases do not measure success on real text. The word "Garantisi" was replaced with "İlkesi", because corrections are not free of errors.
+- **From `v1.2.0` to `v1.2.1` (held-out `test` half):** recall `94.95% -> 96.14%`, precision `98.61% -> 99.03%`, exact sentences `80.33% -> 85.45%`, correct Turkish corrupted `0.188% -> 0.018%`, English corrupted `0.004% -> 0.006%`, foreign names damaged `0.77% -> 0.30%`, Turkish names missed `25.1% -> 3.4%`, suggestions `10.5 -> 1.1` per 100 words.
+- **Verification:** `swift test` — Passed (90 / 90 tests in 14 suites). `TitizEval --enforce-gates` — Passed ALL gates (Short `p50 = 0.921 ms`, Long `p50 = 7.128 ms`, Document `p50 = 64.733 ms`). Held-out scores unchanged since Step 11.
+- **Packages:** signature, identifier and version were checked in both files; the app from the `.zip` starts.
+  - `Titiz-1.2.1-macOS.zip`: `073bb5d5f2aa4ad3f721c7641f81920e767e774b2f5bf44e2a24e06552f3174d`
+  - `Titiz-1.2.1-macOS.dmg`: `b40b723be35ed4e3f90c4f4f053e4d4360522460ac82af5df05cad9b753ac57c`
+- `SPEC.md` — Verified present and unmodified.

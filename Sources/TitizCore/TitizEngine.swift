@@ -4,7 +4,7 @@ import Foundation
 /// Pure Swift, deterministic Turkish proofreading engine.
 public struct TitizEngine: Sendable {
     /// Semantic version of the TitizCore engine.
-    public static let version = "1.2.0"
+    public static let version = "1.2.1"
 
     /// Version string exposed by the underlying `CHunspell` bridge.
     public static var hunspellBridgeVersion: String {
